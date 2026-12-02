@@ -1,0 +1,11 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SdaNext.MainWindow"
+        x:ClassModifier="internal"
+        Title="Steam Desktop Authenticator"
+        Icon="/Assets/app.ico"
+        Width="1090" Height="650" MinWidth="360" MinHeight="420"
+        WindowStartupLocation="CenterScreen" WindowDecorations="Full"
+        ExtendClientAreaToDecorationsHint="False">
+  <ContentControl x:Name="AppView"/>
+</Window>

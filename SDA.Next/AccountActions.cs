@@ -1,0 +1,358 @@
+﻿using System.Security.Cryptography;
+using Avalonia;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using SteamAuth;
+
+namespace SdaNext;
+
+public partial class AuthenticatorView
+{
+    private const string Repository = "https://github.com/jwcloverain/SteamDesktopAuthenticator";
+    private static readonly HttpClient updateClient = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    private async void AddClick(object? sender, RoutedEventArgs e) => await Run(AddAccountChoice);
+
+    private async Task AddAccountChoice()
+    {
+        if (store.IsLocked) return;
+        var action = await Choose("添加账号", "登录 Steam 绑定新的验证器，或导入已有账号。",
+            ("绑定验证器", "link"), ("导入 maFile", "file"), ("导入旧版配置", "folder"));
+        if (action == "file") await ImportFile();
+        if (action == "folder") await ImportFolder();
+        if (action == "link") await LinkAccount();
+    }
+
+    private async void UnlockClick(object? sender, RoutedEventArgs e) => await Run(Unlock);
+
+    private async void UnlockKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await Run(Unlock);
+        }
+    }
+
+    private Task Unlock()
+    {
+        var key = Password.Text;
+        Password.Text = "";
+        try
+        {
+            store.Unlock(key);
+            if (store.FirstRun) store.SaveSettings(store.Options);
+            UpdateAccounts();
+            LoadSettings();
+            SetStatus("账号库已解锁。");
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or JsonException or InvalidDataException)
+        {
+            SetStatus("无法解锁账号库，请检查口令和账号文件。");
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task ImportFile()
+    {
+        var files = await Root.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "选择 Steam Guard 账号文件",
+            FileTypeFilter = [new FilePickerFileType("Steam Guard") { Patterns = ["*.maFile", "*.json"] }]
+        });
+        if (files.Count == 0) return;
+        using var file = files[0];
+        if (file.Name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase))
+        {
+            using var folder = await file.GetParentAsync()
+                ?? throw new InvalidOperationException("请选择包含账号文件的 maFiles 目录。");
+            await ImportFolder(folder);
+            return;
+        }
+        var account = await AccountStore.ReadAccount(file,
+            () => Input("解密账号文件", "请输入旧版配置中的加密口令。", "旧版口令", secret: true));
+
+        if (store.Find(account) != null && !await Confirm("替换账号", $"账号库已有 {account.AccountName}。是否使用导入的文件替换？", "替换"))
+            return;
+
+        if (account.Session == null || account.Session.SteamID == 0 || !SessionHasAccess(account.Session))
+        {
+            var choice = await Choose("Steam 会话", "登录后可使用交易确认和登录请求，也可以先导入账号以生成验证码。",
+                ("登录 Steam", "login"), ("仅导入账号", "import"));
+            if (choice == null) return;
+            if (choice == "login")
+            {
+                var session = await SignIn(account);
+                if (session == null) return;
+                account.Session = session;
+            }
+        }
+
+        var previousCount = store.Accounts.Count;
+        StoreNewAccount(account, await FirstAccountPasskey());
+        UpdateAccounts(account, clearSearch: true);
+        ApplyPolling();
+        SetStatus(store.Accounts.Count > previousCount
+            ? $"已新增 {account.AccountName}，共 {store.Accounts.Count} 个账号。"
+            : $"已更新 {account.AccountName}，共 {store.Accounts.Count} 个账号。");
+    }
+
+    private async void ImportFolderClick(object? sender, RoutedEventArgs e) => await Run(ImportFolder);
+
+    private async Task ImportFolder()
+    {
+        if (store.IsLocked) throw new InvalidOperationException("请先解锁账号库。");
+        var provider = Root.StorageProvider;
+        if (provider.CanPickFolder)
+        {
+            var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择旧版安装目录或 maFiles 目录" });
+            if (folders.Count == 0) return;
+            using var root = folders[0];
+            using var nested = await root.GetFolderAsync("maFiles");
+            await ImportFolder(nested ?? root);
+        }
+        else
+        {
+            var manifests = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择旧版 maFiles 目录中的 manifest.json",
+                FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
+            });
+            if (manifests.Count == 0) return;
+            using var manifest = manifests[0];
+            using var folder = await manifest.GetParentAsync()
+                ?? throw new InvalidOperationException("当前文件选择器无法访问账号文件夹，请逐个导入 maFile。");
+            await ImportFolder(folder);
+        }
+    }
+
+    private async Task ImportFolder(IStorageFolder folder)
+    {
+        var manifest = await AccountStore.ReadManifest(folder);
+        using var file = await folder.GetFileAsync("manifest.json");
+        if (manifest.Entries.Length == 0 && file == null)
+            throw new InvalidOperationException("此目录中找不到旧版 manifest.json 或 maFile。");
+        var password = manifest.Encrypted
+            ? await Input("解密旧版配置", "输入旧版账号库的加密口令。", "旧版口令", secret: true)
+            : null;
+        if (manifest.Encrypted && password == null) return;
+        var accounts = await AccountStore.ReadAccounts(folder, manifest, password);
+        if (accounts.Any(account => store.Find(account) != null) &&
+            !await Confirm("导入旧版配置", "部分账号已在库中。继续将用旧版文件更新这些账号。", "导入并替换")) return;
+        var previousCount = store.Accounts.Count;
+        store.Import(accounts, manifest, password);
+        UpdateAccounts(accounts.FirstOrDefault(), clearSearch: accounts.Length > 0);
+        LoadSettings();
+        ApplyPolling();
+        SetStatus($"新增 {store.Accounts.Count - previousCount} 个账号，当前共 {store.Accounts.Count} 个。");
+    }
+
+    private async Task<string?> FirstAccountPasskey()
+    {
+        if (store.Accounts.Count > 0) return null;
+        var result = await InputFields("保护账号文件", "为账号库设置加密口令。两个字段留空可继续使用未加密的账号文件。",
+            [("加密口令", "", true, false), ("确认口令", "", true, false)],
+            values => values[0] == values[1] ? null : "两次输入的口令不一致。");
+        if (result == null) throw new OperationCanceledException();
+        return result[0].Length == 0 ? null : result[0];
+    }
+
+    private async void EncryptionClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        var encrypted = store.IsEncrypted;
+        (string, string, bool, bool)[] fields = encrypted
+            ? [("当前口令", "", true, false), ("新口令", "", true, false), ("确认新口令", "", true, false)]
+            : [("新口令", "", true, false), ("确认新口令", "", true, false)];
+        var result = await InputFields("管理加密", encrypted ? "新口令与确认口令留空可移除加密。" : "设置用于解锁账号库的口令。",
+            fields, values =>
+            {
+                if (encrypted && !store.VerifyPasskey(values[0])) return "当前口令不正确。";
+                if (values[^2] != values[^1]) return "两次输入的新口令不一致。";
+                return !encrypted && values[^1].Length == 0 ? "请输入新口令。" : null;
+            }, "保存");
+        if (result == null) return;
+        var password = result[^1];
+        if (password.Length == 0 &&
+            !await Confirm("移除加密", "保存后，能够读取账号目录的人也能读取验证器文件。", "移除加密")) return;
+        store.ChangePasskey(password.Length == 0 ? null : password);
+        UpdateAccounts();
+        LoadSettings();
+        SetStatus(password.Length == 0 ? "已移除账号文件加密。" : "已保存加密口令。");
+    });
+
+    private async void RemoveClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        if (selected is not { } current) return;
+        if (store.IsEncrypted)
+            throw new InvalidOperationException("请先在设置中移除账号库加密。");
+        if (!await Confirm("移出账号", $"将 {current.Account.AccountName} 移出账号列表，并保留原 maFile。", "移出列表")) return;
+        store.Remove(current, false);
+        UpdateAccounts();
+        SetStatus("已移出列表，maFile 位于 " + store.GetPath(current));
+    });
+
+    private async void ReloginClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        if (selected is { } current) await RenewLogin(current.Account);
+    });
+
+    private async Task<bool> RenewLogin(SteamGuardAccount account, bool select = true)
+    {
+        var session = await SignIn(account);
+        if (session == null) return false;
+        var updated = CopyAccount(account);
+        updated.Session = session;
+        store.SaveAccount(updated);
+        UpdateAccounts(select ? updated : null);
+        SetStatus("Steam 会话已更新。");
+        return true;
+    }
+
+    private async void RefreshSessionClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        if (selected == null) return;
+        var account = await EnsureSession(selected.Account, interactive: true, force: true);
+        if (account != null) SetStatus("Steam 会话已刷新。");
+    });
+
+    private async void DeactivateClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        if (selected is not { } current) return;
+        var action = await Choose("停用验证器", $"选择 {current.Account.AccountName} 的 Steam Guard 设置。",
+            ("改用电子邮件验证", "email"), ("关闭 Steam Guard", "off"));
+        if (action == null) return;
+        var code = await current.Account.GenerateSteamGuardCodeAsync();
+        var confirmation = await InputFields("确认停用验证器",
+            $"请备份 {current.Account.AccountName} 的 maFile。Steam 确认停用后，应用会删除本地账号和文件。请输入当前显示的验证码 {code}。",
+            [("验证码", "", false, false)], values => string.Equals(values[0].Trim(), code, StringComparison.OrdinalIgnoreCase)
+                ? null : "验证码不匹配。", "停用验证器");
+        if (confirmation == null) return;
+        var account = await EnsureSession(current.Account, interactive: true);
+        if (account == null) return;
+        if (!await account.DeactivateAuthenticator(action == "email" ? 1 : 2))
+            throw new InvalidOperationException("Steam 未能停用验证器。");
+        store.Remove(store.Find(account)!, true);
+        UpdateAccounts();
+        SetStatus(action == "email" ? "Steam Guard 已改用电子邮件验证。" : "Steam Guard 已停用。");
+    });
+
+    private void LoadSettings()
+    {
+        var options = store.Options;
+        Periodic.IsChecked = options.PeriodicChecking;
+        Interval.Value = options.Interval;
+        CheckAll.IsChecked = options.CheckAll;
+        AutoMarket.IsChecked = options.AutoMarket;
+        AutoTrades.IsChecked = options.AutoTrades;
+        AppearanceMode.SelectedIndex = options.ThemeMode switch { "light" => 1, "dark" => 2, _ => 0 };
+        CloseBehavior.SelectedIndex = options.CloseToTray ? 0 : 1;
+        WindowSettings.IsEnabled = libraryReady;
+        AppearanceMode.IsEnabled = libraryReady;
+        UpdatePaletteAvailability();
+        SaveSettingsButton.IsEnabled = libraryReady;
+        Encryption.IsEnabled = !store.IsLocked && store.Accounts.Count > 0;
+        Encryption.Content = store.IsEncrypted ? "管理加密口令" : "设置加密口令";
+        PollingSettings.IsEnabled = !store.IsLocked;
+        PollingOptions.IsEnabled = options.PeriodicChecking;
+    }
+
+    private void PeriodicChanged(object? sender, RoutedEventArgs e)
+    {
+        if (PollingOptions != null) PollingOptions.IsEnabled = Periodic.IsChecked == true;
+    }
+
+    private async void SaveSettingsClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        var previous = store.Options;
+        var closeToTray = SupportsCloseToTray ? CloseBehavior.SelectedIndex == 0 : previous.CloseToTray;
+        var mode = AppearanceMode.SelectedIndex switch { 1 => "light", 2 => "dark", _ => "system" };
+        if (store.IsLocked)
+        {
+            store.SaveWindowPreferences(closeToTray, mode);
+            (Application.Current as App)?.ApplyAppearance(mode, previous.ThemeColor);
+            SetStatus("设置已保存。");
+            return;
+        }
+
+        var settings = previous with
+        {
+            PeriodicChecking = Periodic.IsChecked == true,
+            Interval = (int)(Interval.Value ?? 5),
+            CheckAll = CheckAll.IsChecked == true,
+            AutoMarket = AutoMarket.IsChecked == true,
+            AutoTrades = AutoTrades.IsChecked == true,
+            CloseToTray = closeToTray,
+            ThemeMode = mode
+        };
+        if ((settings.AutoMarket && !previous.AutoMarket || settings.AutoTrades && !previous.AutoTrades) &&
+            !await Confirm("启用自动确认", "开启后，符合设置的交易或市场上架将不经人工确认直接提交。", "启用并保存"))
+        {
+            LoadSettings();
+            return;
+        }
+        store.SaveSettings(settings);
+        (Application.Current as App)?.ApplyAppearance(mode, settings.ThemeColor);
+        ApplyPolling();
+        SetStatus("设置已保存。");
+    });
+
+    private async void ShowDirectoryClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        if (!Directory.Exists(store.DirectoryPath))
+            throw new InvalidOperationException("账号目录将在保存账号或设置后创建。");
+        if (OperatingSystem.IsAndroid() || !await Root.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(store.DirectoryPath)))
+            SetStatus("账号目录位于 " + store.DirectoryPath);
+    });
+
+    private async void ProjectClick(object? sender, RoutedEventArgs e) => await Run(() => OpenLink(Repository));
+
+    private async void HelpClick(object? sender, RoutedEventArgs e) => await Run(() =>
+        OpenLink("https://github.com/Jessecar96/SteamDesktopAuthenticator/wiki/Help!-I'm-locked-out-of-my-account"));
+
+    private async Task OpenLink(string address)
+    {
+        if (!await Root.Launcher.LaunchUriAsync(new Uri(address)))
+            SetStatus(address);
+    }
+
+    private async void CheckUpdatesClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+        SetStatus("正在检查更新…");
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                "https://api.github.com/repos/jwcloverain/SteamDesktopAuthenticator/releases?per_page=100");
+            request.Headers.UserAgent.ParseAdd("SDA.Next");
+            using var response = await updateClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var releases = JArray.Parse(await response.Content.ReadAsStringAsync());
+            const string tagPrefix = "sda-next-v";
+            var latest = releases.OfType<JObject>()
+                .Where(release => release.Value<bool?>("prerelease") != true)
+                .Select(release => release.Value<string>("tag_name") ?? "")
+                .Where(tag => tag.StartsWith(tagPrefix, StringComparison.Ordinal))
+                .Select(tag => (Tag: tag, Version: Version.TryParse(tag[tagPrefix.Length..], out var parsed) ? parsed : null))
+                .OrderByDescending(release => release.Version)
+                .FirstOrDefault();
+            if (latest.Version is not { } version)
+            {
+                SetStatus("暂无 SDA.Next 发布版本。");
+                return;
+            }
+            var installed = new Version(AppVersion.ToString(3));
+            SetStatus(version > installed ? $"发现新版本 {version}。" : $"已是最新版本（{installed}）。");
+            if (version > installed && await Confirm("发现更新", $"当前版本 {installed}，最新版本 {version}。", "打开发布页面"))
+                await OpenLink(Repository + "/releases/tag/" + latest.Tag);
+        }
+        catch (HttpRequestException)
+        {
+            SetStatus("获取发布信息失败，请检查网络或直接打开项目主页。");
+        }
+    });
+
+    private static SteamGuardAccount CopyAccount(SteamGuardAccount account) =>
+        AccountStore.Parse(JsonConvert.SerializeObject(account));
+}

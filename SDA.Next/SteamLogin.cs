@@ -1,0 +1,243 @@
+﻿using SteamAuth;
+using SteamKit2;
+using SteamKit2.Authentication;
+using SteamKit2.Internal;
+
+namespace SdaNext;
+
+public partial class AuthenticatorView
+{
+    private async Task<(string Username, SessionData Session)?> SignInWithCredentials(SteamGuardAccount? account)
+    {
+        var values = await InputFields("登录 Steam", account == null
+                ? "使用 Steam 账号登录以绑定验证器。"
+                : "验证 Steam 账号并更新本地会话。",
+            [("Steam 账号", account?.AccountName ?? "", false, account != null), ("密码", "", true, false)],
+            input => string.IsNullOrWhiteSpace(input[0]) || input[1].Length == 0 ? "请输入 Steam 账号和密码。" : null,
+            "登录");
+        if (values == null) return null;
+
+        var username = values[0].Trim();
+        var password = values[1];
+        values[1] = "";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var client = new SteamClient();
+        try
+        {
+            SetStatus("正在连接 Steam…");
+            client.Connect();
+            using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+            connectTimeout.CancelAfter(TimeSpan.FromSeconds(25));
+            try
+            {
+                while (!client.IsConnected) await Task.Delay(200, connectTimeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new InvalidOperationException("连接 Steam 超时，请检查网络后重试。");
+            }
+
+            SetStatus("正在登录 Steam…");
+            var prompt = new SteamAuthenticator(account,
+                (title, message) => Input(title, message, "验证码"), timeout.Token);
+            var authentication = await client.Authentication.BeginAuthSessionViaCredentialsAsync(new AuthSessionDetails
+            {
+                Username = username,
+                Password = password,
+                IsPersistentSession = false,
+                PlatformType = EAuthTokenPlatformType.k_EAuthTokenPlatformType_MobileApp,
+                ClientOSType = EOSType.Android9,
+                Authenticator = prompt
+            }).WaitAsync(timeout.Token);
+            password = "";
+            var result = await authentication.PollingWaitForResultAsync(timeout.Token);
+            var session = new SessionData
+            {
+                SteamID = authentication.SteamID.ConvertToUInt64(),
+                AccessToken = result.AccessToken,
+                RefreshToken = result.RefreshToken
+            };
+            if (account?.Session?.SteamID is > 0 && account.Session.SteamID != session.SteamID)
+                throw new InvalidOperationException("登录的 Steam 账号与本地认证器不匹配。");
+            return (username, session);
+        }
+        catch (SteamKit2.Authentication.AuthenticationException)
+        {
+            throw new InvalidOperationException("Steam 拒绝了登录，请核对账号、密码和验证码。");
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("Steam 登录已超时。");
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("已取消 Steam 登录。");
+            return null;
+        }
+        finally
+        {
+            client.Disconnect();
+        }
+    }
+
+    private async Task<SessionData?> SignIn(SteamGuardAccount account) =>
+        (await SignInWithCredentials(account))?.Session;
+
+    private async Task LinkAccount()
+    {
+        var signedIn = await SignInWithCredentials(null);
+        if (signedIn == null) return;
+        var (username, session) = signedIn.Value;
+        if (store.Accounts.Any(item => item.Account.Session?.SteamID == session.SteamID ||
+            string.Equals(item.Account.AccountName, username, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("此账号已在账号库中，请使用「重新登录」。");
+
+        if (!await Confirm("绑定 Steam Guard", $"为 {username} 绑定 Steam Guard 验证器？", "继续绑定")) return;
+        var initialPasskey = await FirstAccountPasskey();
+        var linker = new AuthenticatorLinker(session);
+        var result = await linker.AddAuthenticator();
+        if (result == AuthenticatorLinker.LinkResult.MustProvidePhoneNumber)
+        {
+            if (!await LinkPhone(linker)) return;
+            result = await linker.AddAuthenticator();
+        }
+        if (result == AuthenticatorLinker.LinkResult.AuthenticatorPresent)
+            throw new InvalidOperationException("此账号已绑定验证器。请导入现有 maFile，或在 Steam 上移除现有验证器后再次绑定。");
+        if (result != AuthenticatorLinker.LinkResult.AwaitingFinalization)
+            throw new InvalidOperationException("Steam 未能开始绑定验证器。请检查账号及手机验证状态。");
+
+        var account = linker.LinkedAccount;
+        if (string.IsNullOrWhiteSpace(account.AccountName)) account.AccountName = username;
+        StoreNewAccount(account, initialPasskey);
+        UpdateAccounts(account);
+        try
+        {
+            var wrongCode = false;
+            while (true)
+            {
+                var values = await InputFields("完成验证器绑定",
+                    $"请抄下撤销码 {account.RevocationCode}，然后输入撤销码和 Steam 发到手机上的短信验证码。" +
+                    (wrongCode ? " 上次输入的短信验证码无效。" : ""),
+                    [("短信验证码", "", false, false), ("撤销码", "", false, false)],
+                    input => string.Equals(input[1].Trim(), account.RevocationCode, StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(input[0]) ? null : "请输入短信验证码及显示的撤销码。", "完成绑定");
+                if (values == null) break;
+
+                var finalization = await linker.FinalizeAddAuthenticator(values[0].Trim());
+                if (finalization == AuthenticatorLinker.FinalizeResult.BadSMSCode)
+                {
+                    wrongCode = true;
+                    continue;
+                }
+                if (finalization != AuthenticatorLinker.FinalizeResult.Success)
+                    throw new InvalidOperationException("Steam 未确认绑定完成。已保留账号文件和撤销码，请检查 Steam Guard 状态。");
+
+                store.SaveAccount(account);
+                UpdateAccounts(account);
+                ApplyPolling();
+                SetStatus("Steam Guard 已绑定。");
+                await Notice("绑定成功", $"请妥善保管撤销码 {account.RevocationCode}。");
+                return;
+            }
+
+            if (await Confirm("取消绑定", "Steam 尚未收到最终确认。是否删除刚才保存的临时账号文件？", "删除临时文件"))
+            {
+                store.Remove(store.Find(account)!, true);
+                UpdateAccounts();
+            }
+        }
+        finally
+        {
+            ApplyPolling();
+        }
+    }
+
+    private void StoreNewAccount(SteamGuardAccount account, string? password)
+    {
+        if (store.Accounts.Count == 0 && password != null)
+            store.SaveFirstAccount(account, password);
+        else
+            store.SaveAccount(account);
+    }
+
+    private async Task<bool> LinkPhone(AuthenticatorLinker linker)
+    {
+        while (true)
+        {
+            switch (await linker.AddPhoneNumber())
+            {
+                case AuthenticatorLinker.PhoneLinkResult.PhoneAdded:
+                    return true;
+                case AuthenticatorLinker.PhoneLinkResult.MustProvidePhoneNumber:
+                    var information = await InputFields("绑定手机", "Steam 要求账号绑定可接收短信的手机号码。",
+                        [("号码（含国际区号）", "", false, false), ("国家或地区代码（可选）", "", false, false)],
+                        values =>
+                        {
+                            var number = NormalizePhone(values[0]);
+                            if (!number.StartsWith('+') || number.Length < 5 || !number[1..].All(char.IsAsciiDigit))
+                                return "请输入以 + 开头的完整号码。";
+                            var region = values[1].Trim();
+                            return region.Length != 0 && (region.Length != 2 || !region.All(char.IsAsciiLetter))
+                                ? "国家或地区代码须为两个字母，例如 CN。" : null;
+                        });
+                    if (information == null) return false;
+                    linker.PhoneNumber = NormalizePhone(information[0]);
+                    linker.PhoneCountryCode = information[1].Trim().ToUpperInvariant();
+                    break;
+                case AuthenticatorLinker.PhoneLinkResult.MustConfirmEmail:
+                    if (!await Confirm("确认电子邮件", $"打开 Steam 发往 {linker.ConfirmationEmailAddress} 的邮件，点击其中的确认链接后继续。", "已确认邮件"))
+                        return false;
+                    break;
+                case AuthenticatorLinker.PhoneLinkResult.MustConfirmSMS:
+                    var code = await Input("验证手机号码", "输入 Steam 发来的手机验证短信验证码。", "短信验证码");
+                    if (code == null) return false;
+                    linker.PhoneSMSCode = code.Trim();
+                    break;
+                default:
+                    if (!await Confirm("无法绑定手机", "Steam 未能添加此号码。是否使用其他号码重试？", "重新输入"))
+                        return false;
+                    linker.PhoneNumber = null;
+                    break;
+            }
+        }
+    }
+
+    private static string NormalizePhone(string value) =>
+        string.Concat(value.Where(character => character is not (' ' or '-' or '(' or ')')));
+
+    private sealed class SteamAuthenticator(SteamGuardAccount? account,
+        Func<string, string, Task<string?>> requestCode, CancellationToken cancellationToken) : IAuthenticator
+    {
+        private int generated;
+
+        public Task<bool> AcceptDeviceConfirmationAsync() => Task.FromResult(false);
+
+        public async Task<string> GetDeviceCodeAsync(bool previousCodeWasIncorrect)
+        {
+            if (account != null && generated < 2)
+            {
+                if (previousCodeWasIncorrect)
+                {
+                    var time = await TimeAligner.GetSteamTimeAsync();
+                    await Task.Delay(TimeSpan.FromSeconds(30 - time % 30), cancellationToken);
+                }
+                generated++;
+                return await account.GenerateSteamGuardCodeAsync();
+            }
+            return await Prompt("Steam Guard 验证码", previousCodeWasIncorrect
+                ? "上次验证码无效。请输入当前验证器显示的验证码。"
+                : "输入当前验证器显示的 Steam Guard 验证码。");
+        }
+
+        public Task<string> GetEmailCodeAsync(string email, bool previousCodeWasIncorrect) =>
+            Prompt("电子邮件验证码", previousCodeWasIncorrect
+                ? $"上次验证码无效。请重新输入 Steam 发往 {email} 的验证码。"
+                : $"输入 Steam 发往 {email} 的验证码。");
+
+        private async Task<string> Prompt(string title, string description)
+        {
+            var value = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => requestCode(title, description));
+            return value?.Trim() ?? throw new OperationCanceledException();
+        }
+    }
+}
