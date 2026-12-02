@@ -26,6 +26,7 @@ public partial class AuthenticatorView : UserControl
     private bool libraryReady;
     private bool busy;
     private bool syncingSelection;
+    private bool refreshRequestsAfterOperation;
     private bool narrow;
     private bool singleColumn;
     private long offset;
@@ -308,12 +309,29 @@ public partial class AuthenticatorView : UserControl
         catch (RegexMatchTimeoutException) { return false; }
     }
 
-    internal void SelectAccount(StoredAccount account)
+    internal void SelectAccount(StoredAccount account, bool refreshRequests)
     {
-        if (busy || !store.Accounts.Contains(account)) return;
+        if (busy || closeOverlay != null || ReferenceEquals(selected, account) || !store.Accounts.Contains(account)) return;
         selected = account;
-        UpdateAccounts(clearSearch: true);
-        if (RequestsPage.IsVisible) _ = Run(LoadRequests);
+        if (!string.IsNullOrEmpty(Search.Text))
+            UpdateAccounts(clearSearch: true);
+        else
+        {
+            syncingSelection = true;
+            try { Accounts.SelectedItem = account; }
+            finally { syncingSelection = false; }
+            AccountSelectionUpdated();
+        }
+        if (refreshRequests) RefreshSelectedRequests();
+    }
+
+    internal void RefreshSelectedRequests()
+    {
+        if (!RequestsPage.IsVisible) return;
+        if (busy)
+            refreshRequestsAfterOperation = true;
+        else
+            _ = Run(LoadRequests);
     }
 
     private void SearchChanged(object? sender, TextChangedEventArgs e)
@@ -488,6 +506,11 @@ public partial class AuthenticatorView : UserControl
         {
             busy = false;
             UpdateBackgroundInput();
+            if (refreshRequestsAfterOperation)
+            {
+                refreshRequestsAfterOperation = false;
+                RefreshSelectedRequests();
+            }
         }
     }
 }
