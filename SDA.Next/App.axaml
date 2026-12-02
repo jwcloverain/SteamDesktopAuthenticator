@@ -73,8 +73,7 @@
     </ControlTheme>
   </Application.Resources>
   <Application.Styles>
-    <FluentTheme/>
-    <theme:MaterialTheme Mode="Light" Variant="TonalSpot" SourceColor="#6846AE"
+      <theme:MaterialTheme Mode="Light" Variant="TonalSpot" SourceColor="#6846AE"
                          Contrast="Standard" MotionScheme="Standard" SymbolStyle="Rounded"
                          SymbolWeight="400" SymbolGrade="0" SymbolIsFilled="False"/>
     <Style Selector="Window, UserControl">
