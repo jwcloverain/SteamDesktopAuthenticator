@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:theme="clr-namespace:Material3.Avalonia.Theme;assembly=Material3.Avalonia"
              xmlns:material="clr-namespace:Material3.Avalonia.Attached.Controls;assembly=Material3.Avalonia"
+             xmlns:icons="clr-namespace:Material3.Avalonia.Controls.Primitives;assembly=Material3.Avalonia"
+             xmlns:tokens="clr-namespace:Material3.Avalonia.Markup;assembly=Material3.Avalonia"
              x:Class="SdaNext.App">
   <Application.Resources>
     <SolidColorBrush x:Key="PageBrush" Color="#F8F6FC"/>
@@ -40,7 +42,7 @@
         </ControlTemplate>
       </Setter>
     </ControlTheme>
-    <ControlTheme x:Key="AccountItemTheme" TargetType="ListBoxItem">
+    <ControlTheme x:Key="ListItemTheme" TargetType="ListBoxItem">
       <Setter Property="FocusAdorner" Value="{x:Null}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
@@ -156,20 +158,60 @@
       <Setter Property="FontSize" Value="18"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
-    <Style Selector="ComboBox, NumericUpDown">
+    <Style Selector="NumericUpDown">
       <Setter Property="CornerRadius" Value="9"/>
     </Style>
     <Style Selector="ComboBox.roundedDropDown">
+      <Setter Property="Background" Value="{tokens:Token MdCompExposedDropdownMenuContainerBrush}"/>
+      <Setter Property="Foreground" Value="{tokens:Token MdCompExposedDropdownMenuLabelBrush}"/>
+      <Setter Property="FocusAdorner" Value="{x:Null}"/>
       <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="MaxDropDownHeight" Value="320"/>
+      <Setter Property="Padding" Value="12,0,8,0"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                VerticalAlignment="Center"/>
+              <icons:IconPresenter Grid.Column="1" Value="{tokens:Token MdImplMenuChevronIcon}"
+                                   Size="20" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              <Popup Name="PART_Popup" Placement="Bottom" IsLightDismissEnabled="True"
+                     PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                     IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                     MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                     MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                <Border Background="{tokens:Token MdCompExposedDropdownMenuPopupBrush}"
+                        CornerRadius="{TemplateBinding CornerRadius}" Padding="4">
+                  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
     </Style>
-    <Style Selector="ComboBox.roundedDropDown /template/ Border#PopupBorder">
-      <Setter Property="CornerRadius" Value="12"/>
+    <Style Selector="ComboBox.roundedDropDown:focus-visible, ComboBox.roundedDropDown:dropdownopen">
+      <Setter Property="Background" Value="{tokens:Token MdCompExposedDropdownMenuSelectedBrush}"/>
+    </Style>
+    <Style Selector="ComboBox.roundedDropDown:disabled">
+      <Setter Property="Opacity" Value="0.38"/>
     </Style>
     <Style Selector="ComboBox.roundedDropDown ComboBoxItem">
-      <Setter Property="Margin" Value="4,0"/>
-    </Style>
-    <Style Selector="ComboBox.roundedDropDown ComboBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Theme" Value="{StaticResource ListItemTheme}"/>
+      <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="Padding" Value="8,4"/>
+    </Style>
+    <Style Selector="ComboBox.roundedDropDown ComboBoxItem:focus-visible:not(:selected)">
+      <Setter Property="Background" Value="{DynamicResource NavPressedBrush}"/>
     </Style>
     <Style Selector="TextBox">
       <Setter Property="material:TextFieldAssist.Variant" Value="Outlined"/>
@@ -197,7 +239,7 @@
       </Setter>
     </Style>
     <Style Selector="ListBox.accountList ListBoxItem">
-      <Setter Property="Theme" Value="{StaticResource AccountItemTheme}"/>
+      <Setter Property="Theme" Value="{StaticResource ListItemTheme}"/>
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Padding" Value="8,5"/>
       <Setter Property="Margin" Value="0,0,0,4"/>
