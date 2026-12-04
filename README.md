@@ -5,7 +5,7 @@
 </h1>
 <p align="center">
   A desktop implementation of Steam's mobile authenticator app.<br/>
-  <sup><b>We are not affiliated with Steam or Scrap.TF in any way!</b> This project is run by community volunteers.
+  <sup><b>We are not affiliated with Steam in any way!</b> This project is run by community volunteers.
 </p>
 <h3 align="center">
   <p>You should only use Steam's official mobile app to login to your account. Using SDA or any other tool is dangerous and puts your account at risk.</p>
@@ -19,7 +19,7 @@
 
 **Clicking "Download ZIP" will not work!** This project uses git submodules so you must use git to download it properly. Using [GitHub Desktop](https://desktop.github.com/) is an easy way to do that.
 
-**DISCLAIMER: We provide no support for you when using Steam Desktop Authenticator! Steam Desktop Authenticator is no longer supported and will not receive any more updates. This project was made by community volunteers and is not affiliated with Steam or Scrap.TF. You use this program at your own risk, and accept the responsibility to make backups and prevent unauthorized access to your computer!**
+**DISCLAIMER: We provide no support for you when using Steam Desktop Authenticator! This project was made by community volunteers and is not affiliated with Steam. You use this program at your own risk, and accept the responsibility to make backups and prevent unauthorized access to your computer!**
 
 **REMEMBER: Always make backups of your `maFiles` directory! If you lose your encryption key or delete `maFiles` by accident AND you didn't save your revocation code, you are screwed.**
 
