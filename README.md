@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="https://raw.githubusercontent.com/Jessecar96/SteamDesktopAuthenticator/master/icon.png" height="64" width="64" />
+  <img src="https://raw.githubusercontent.com/jwcloverain/SteamDesktopAuthenticator/master/icon.png" height="64" width="64" />
   <br/>
   Steam Desktop Authenticator
 </h1>
@@ -8,7 +8,7 @@
   <sup><b>We are not affiliated with Steam or Scrap.TF in any way!</b> This project is run by community volunteers.
 </p>
 <h3 align="center">
-  <p>ATTENTION: Steam Desktop Authenticator is no longer supported and will not receive any more updates.</br> You should only use Steam's official mobile app to login to your account. Using SDA or any other tool is dangerous and puts your account at risk.</p>
+  <p>You should only use Steam's official mobile app to login to your account. Using SDA or any other tool is dangerous and puts your account at risk.</p>
   <p>WARNING: Recently there have been fake versions of SDA floating around that will steal your Steam account. Never download SDA from any place other than this github repo!</p>
 </h3>
 <h3 align="center" style="margin-bottom:0">
@@ -39,21 +39,7 @@ If you did not follow the directions and did not write your revocation code down
 - Select your account from the list to view the current login code, and click `Trade Confirmations` to see pending trade confirmations.
 - For your safety, remember to get Steam Guard backup codes! Follow [this link](https://store.steampowered.com/twofactor/manage) and click "Get Backup Codes," then print out that page and save it in a safe place. You can use these codes if you lose access to your authenticator.
 
-[How to update SDA.](https://github.com/Jessecar96/SteamDesktopAuthenticator/wiki/Updating)
-
-[How to use SDA on multiple computers.](https://github.com/Jessecar96/SteamDesktopAuthenticator/wiki/Using-SDA-on-multiple-computers)
 
 
-## Command line options
-```
--k [encryption key]
-  Set your encryption key when opened
--s
-  Auto-minimize to tray when opened
-```
-
-## Troubleshooting
-- **Trade confirmation list is just white or a blank screen**
- - First open the "Selected Account" menu, then click "Force session refresh". If it still doesn't work after that, open the "Selected Account" menu again, then click "Login again" and login to your Steam account.
 
 If your problem doesn't appear on the list or none of the solutions worked, submit an issue on the issue tracker. When posting logs in an issue, please upload it to some site like [Pastebin](http://www.pastebin.com).
