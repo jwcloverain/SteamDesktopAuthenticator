@@ -27,8 +27,8 @@ internal sealed partial class MainWindow : Window
         var menu = new NativeMenu();
         menu.Items.Add(MenuItem("打开窗口", Restore));
         menu.Items.Add(MenuItem("复制验证码", async () => await view.CopyCode()));
-        menu.Items.Add(MenuItem("交易确认", async () => { Restore(); await view.Navigate("Trades"); }));
-        menu.Items.Add(MenuItem("登录请求", async () => { Restore(); await view.Navigate("Logins"); }));
+        menu.Items.Add(MenuItem("交易确认", () => { Restore(); view.Navigate("Trades"); }));
+        menu.Items.Add(MenuItem("登录请求", () => { Restore(); view.Navigate("Logins"); }));
         trayAccounts = new NativeMenu();
         trayAccountSelector = new NativeMenuItem("选择账号") { Menu = trayAccounts, IsEnabled = false };
         menu.Items.Add(trayAccountSelector);
@@ -51,7 +51,6 @@ internal sealed partial class MainWindow : Window
         }
 
         view.AccountsChanged += UpdateTrayAccounts;
-        view.AttentionRequested += (_, _) => Restore();
         Closed += (_, _) => releaseMemoryTimer?.Stop();
         Opened += (_, _) => Dispatcher.UIThread.Post(() =>
         {

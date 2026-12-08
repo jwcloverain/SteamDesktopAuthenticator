@@ -216,7 +216,6 @@ public partial class AuthenticatorView
 
                 store.SaveAccount(account);
                 UpdateAccounts(account);
-                ApplyPolling();
                 SetStatus("Steam Guard 已绑定。");
                 await Notice("绑定成功", $"请妥善保管撤销码 {account.RevocationCode}。");
                 return;
@@ -230,7 +229,6 @@ public partial class AuthenticatorView
         }
         finally
         {
-            ApplyPolling();
         }
     }
 

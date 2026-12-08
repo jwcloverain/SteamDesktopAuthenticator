@@ -21,7 +21,6 @@ public partial class AuthenticatorView : UserControl
 {
     private readonly AccountStore store = new(AccountStore.DefaultDirectory);
     private readonly DispatcherTimer codeTimer = new();
-    private readonly DispatcherTimer pollTimer = new();
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private string? launchKey;
     private bool initialized;
@@ -78,7 +77,6 @@ public partial class AuthenticatorView : UserControl
                 }
             });
         codeTimer.Tick += (_, _) => RefreshCode();
-        pollTimer.Tick += async (_, _) => await Poll();
         statusTimer.Tick += (_, _) => SetStatus(null);
         SizeChanged += (_, e) => ApplyLayout(e.NewSize.Width);
         AddHandler(KeyDownEvent, HandleShortcut, RoutingStrategies.Tunnel);
@@ -89,10 +87,9 @@ public partial class AuthenticatorView : UserControl
     }
 
     internal event EventHandler? AccountsChanged;
-    internal event EventHandler? AttentionRequested;
     internal IReadOnlyList<StoredAccount> StoredAccounts => store.Accounts;
     internal StoredAccount? CurrentAccount => selected;
-    internal bool NeedsAttention => !libraryReady || store.IsLocked || store.FirstRun;
+    internal bool NeedsAttention => !libraryReady || store.IsLocked;
     internal static bool SupportsCloseToTray => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
     internal bool CloseToTray => store.Options.CloseToTray;
     private static Version AppVersion => typeof(App).Assembly.GetName().Version ?? new Version(1, 0);
@@ -116,7 +113,6 @@ public partial class AuthenticatorView : UserControl
         }
         else
         {
-            ApplyPolling();
             RefreshCode();
         }
     }
@@ -128,7 +124,6 @@ public partial class AuthenticatorView : UserControl
         if (OperatingSystem.IsAndroid() && TopLevel.GetTopLevel(this) is { } topLevel)
             topLevel.BackRequested -= BackRequested;
         codeTimer.Stop();
-        pollTimer.Stop();
         steamLoginCancellation?.Cancel();
         SetStatus(null);
         closeOverlay?.Invoke();
@@ -195,18 +190,7 @@ public partial class AuthenticatorView : UserControl
             launchKey = null;
             UpdateAccounts();
             LoadSettings();
-            if (store.FirstRun && !store.IsLocked)
-            {
-                if (store.Accounts.Count == 0)
-                {
-                    var action = await Choose("欢迎使用 SDA.Next", "添加一个 Steam 账号，或从 WinForms 版导入账号和设置。",
-                        ("导入旧版配置", "folder"), ("添加账号", "add"), ("先看看", "skip"));
-                    if (action == "folder") await ImportFolder();
-                    if (action == "add") await AddAccountChoice();
-                }
-                if (store.FirstRun) store.SaveSettings(store.Options);
-            }
-            ApplyPolling();
+            if (store.FirstRun && !store.IsLocked) store.SaveSettings(store.Options);
         });
     }
 
@@ -268,12 +252,12 @@ public partial class AuthenticatorView : UserControl
         }
     }
 
-    private async void NavigateClick(object? sender, RoutedEventArgs e)
+    private void NavigateClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string destination }) await Navigate(destination);
+        if (sender is Button { Tag: string destination }) Navigate(destination);
     }
 
-    private async void SwipePage(object? sender, SwipeGestureEventArgs e)
+    private void SwipePage(object? sender, SwipeGestureEventArgs e)
     {
         if (lastSwipeId == e.Id) return;
         lastSwipeId = e.Id;
@@ -289,14 +273,13 @@ public partial class AuthenticatorView : UserControl
         };
         if (next == index || next < 0 || next >= tabs.Length || tabs[next] is not { } destination) return;
         e.Handled = true;
-        await Navigate(destination);
+        Navigate(destination);
     }
 
-    internal async Task Navigate(string destination)
+    internal void Navigate(string destination)
     {
-        if (busy || closeOverlay != null) return;
+        if (busy || closeOverlay != null || page == destination) return;
         ShowPage(destination);
-        if (RequestsPage.IsVisible) await Run(LoadRequests);
     }
 
     private void ShowPage(string destination)
@@ -307,7 +290,8 @@ public partial class AuthenticatorView : UserControl
         AccountsPage.IsVisible = page == "Accounts";
         var wasShowingRequests = RequestsPage.IsVisible;
         RequestsPage.IsVisible = page is "Trades" or "Logins";
-        if (wasShowingRequests && !RequestsPage.IsVisible) ClearRequests();
+        if (RequestsPage.IsVisible) ResetRequestsPage();
+        else if (wasShowingRequests && !RequestsPage.IsVisible) ClearRequests();
         SettingsPage.IsVisible = page == "Settings";
         if (!SettingsPage.IsVisible) SettingsPage.Content = null;
         AddAccount.IsPresented = AccountsPage.IsVisible;
@@ -387,7 +371,7 @@ public partial class AuthenticatorView : UserControl
 
     internal void RefreshSelectedRequests()
     {
-        if (!RequestsPage.IsVisible) return;
+        if (!RequestsPage.IsVisible || ReferenceEquals(selected, requestsAccount)) return;
         if (busy)
             refreshRequestsAfterOperation = true;
         else

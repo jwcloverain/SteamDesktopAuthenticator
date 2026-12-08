@@ -123,7 +123,6 @@ public partial class AuthenticatorView
             return;
         }
         UpdateAccounts(account, clearSearch: true);
-        ApplyPolling();
         SetStatus(store.Accounts.Count > previousCount
             ? $"已新增 {account.AccountName}，共 {store.Accounts.Count} 个账号。"
             : $"已更新 {account.AccountName}，共 {store.Accounts.Count} 个账号。");
@@ -183,7 +182,6 @@ public partial class AuthenticatorView
         store.Import(accounts, manifest, password);
         UpdateAccounts(accounts.FirstOrDefault(), clearSearch: accounts.Length > 0);
         LoadSettings();
-        ApplyPolling();
         SetStatus($"新增 {store.Accounts.Count - previousCount} 个账号，当前共 {store.Accounts.Count} 个。");
     }
 
@@ -244,7 +242,6 @@ public partial class AuthenticatorView
         var delete = action == "delete";
         store.Remove(current, delete);
         UpdateAccounts();
-        ApplyPolling();
         SetStatus(delete ? "已移除账号并删除本地 maFile 文件。" : "已移除账号，maFile 位于 " + store.GetPath(current));
     });
 
@@ -297,7 +294,6 @@ public partial class AuthenticatorView
     {
         var settings = new SettingsView();
         settings.WindowSettings.IsVisible = SupportsCloseToTray;
-        settings.PollingCard.IsVisible = !OperatingSystem.IsAndroid();
         settings.ShowDirectory.IsVisible = !OperatingSystem.IsAndroid();
         settings.StorePath.Text = store.DirectoryPath;
         settings.AboutVersion.Text = "SDA.Next · " + AppVersion.ToString(3);
@@ -314,7 +310,7 @@ public partial class AuthenticatorView
     private void LoadSettings()
     {
         if (SettingsPanel is not { } settings) return;
-        settings.LoadSettings(store.Options, store.IsLocked, libraryReady);
+        settings.LoadSettings(store.Options, libraryReady);
         UpdatePaletteAvailability();
         settings.Encryption.IsEnabled = !store.IsLocked && store.Accounts.Count > 0;
         settings.Encryption.Content = store.IsEncrypted ? "管理加密口令" : "设置加密口令";
@@ -327,18 +323,12 @@ public partial class AuthenticatorView
         var closeToTray = SupportsCloseToTray ? panel.CloseBehavior.SelectedIndex == 0 : previous.CloseToTray;
         var mode = panel.AppearanceMode.SelectedIndex switch { 1 => "light", 2 => "dark", _ => "system" };
         var preferencesOnly = store.IsLocked || OperatingSystem.IsAndroid();
-        var settings = (preferencesOnly ? previous : panel.ReadPollingSettings(previous)) with
+        var settings = previous with
         {
             CloseToTray = closeToTray,
             ThemeMode = mode
         };
         if (settings == previous) return;
-        if ((settings.AutoMarket && !previous.AutoMarket || settings.AutoTrades && !previous.AutoTrades) &&
-            !await Confirm("启用自动确认", "开启后，符合设置的交易或市场上架将不经人工确认直接提交。", "启用并保存"))
-        {
-            LoadSettings();
-            return;
-        }
         try
         {
             if (preferencesOnly) store.SaveWindowPreferences(closeToTray, mode);
@@ -351,7 +341,6 @@ public partial class AuthenticatorView
         }
         if (mode != previous.ThemeMode)
             (Application.Current as App)?.ApplyAppearance(mode, settings.ThemeColor);
-        ApplyPolling();
         SetStatus("设置已保存。");
     });
 

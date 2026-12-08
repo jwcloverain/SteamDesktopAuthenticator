@@ -83,21 +83,6 @@
       </StackPanel>
     </Border>
 
-    <Border x:Name="PollingCard" Classes="card">
-      <StackPanel x:Name="PollingSettings" Spacing="12">
-        <StackPanel Classes="settingLabel">
-          <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol NotificationsActive}"/>
-          <TextBlock Classes="cardTitle" Text="后台确认"/>
-        </StackPanel>
-        <CheckBox x:Name="Periodic" AutomationProperties.Name="定期检查交易和登录请求">
-          <StackPanel Classes="settingLabel">
-            <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Schedule}"/>
-            <TextBlock Text="定期检查交易和登录请求"/>
-          </StackPanel>
-        </CheckBox>
-        <ContentControl x:Name="PollingOptions" IsVisible="False"/>
-      </StackPanel>
-    </Border>
     <Border Classes="card">
       <StackPanel Spacing="12">
         <StackPanel Classes="settingLabel">
@@ -112,36 +97,4 @@
       </StackPanel>
     </Border>
   </StackPanel>
-  <UserControl.Resources>
-    <DataTemplate x:Key="PollingOptionsTemplate">
-      <StackPanel Spacing="6">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Classes="settingLabel">
-              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Timer}"/>
-              <TextBlock Text="检查间隔（秒）"/>
-            </StackPanel>
-            <NumericUpDown x:Name="Interval" Grid.Column="1" Minimum="1" Maximum="3600" Width="113" FormatString="0"
-                           AutomationProperties.Name="检查间隔（秒）"/>
-          </Grid>
-          <CheckBox x:Name="CheckAll" AutomationProperties.Name="检查所有账号">
-            <StackPanel Classes="settingLabel">
-              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Groups}"/>
-              <TextBlock Text="检查所有账号"/>
-            </StackPanel>
-          </CheckBox>
-          <CheckBox x:Name="AutoMarket" AutomationProperties.Name="自动确认市场上架">
-            <StackPanel Classes="settingLabel">
-              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Storefront}"/>
-              <TextBlock Text="自动确认市场上架"/>
-            </StackPanel>
-          </CheckBox>
-          <CheckBox x:Name="AutoTrades" AutomationProperties.Name="自动确认交易">
-            <StackPanel Classes="settingLabel">
-              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol SwapHoriz}"/>
-              <TextBlock Text="自动确认交易"/>
-            </StackPanel>
-          </CheckBox>
-      </StackPanel>
-    </DataTemplate>
-  </UserControl.Resources>
 </UserControl>

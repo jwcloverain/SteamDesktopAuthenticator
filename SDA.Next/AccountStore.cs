@@ -9,11 +9,6 @@ namespace SdaNext;
 internal sealed class AccountStore(string directory)
 {
     internal sealed record Settings(
-        [property: JsonProperty("periodic_checking")] bool PeriodicChecking = false,
-        [property: JsonProperty("periodic_checking_interval")] int Interval = 5,
-        [property: JsonProperty("periodic_checking_checkall")] bool CheckAll = false,
-        [property: JsonProperty("auto_confirm_market_transactions")] bool AutoMarket = false,
-        [property: JsonProperty("auto_confirm_trades")] bool AutoTrades = false,
         [property: JsonProperty("close_to_tray")] bool CloseToTray = true,
         [property: JsonProperty("theme_color")] string? ThemeColor = null,
         [property: JsonProperty("theme_mode")] string ThemeMode = "system");
@@ -29,17 +24,11 @@ internal sealed class AccountStore(string directory)
         [JsonProperty("encrypted")] public bool Encrypted { get; init; }
         [JsonProperty("first_run")] public bool FirstRun { get; init; } = true;
         [JsonProperty("entries", Required = Required.Always)] public Entry[] Entries { get; init; } = [];
-        [JsonProperty("periodic_checking")] public bool PeriodicChecking { get; init; }
-        [JsonProperty("periodic_checking_interval")] public int Interval { get; init; } = 5;
-        [JsonProperty("periodic_checking_checkall")] public bool CheckAll { get; init; }
-        [JsonProperty("auto_confirm_market_transactions")] public bool AutoMarket { get; init; }
-        [JsonProperty("auto_confirm_trades")] public bool AutoTrades { get; init; }
         [JsonProperty("close_to_tray")] public bool CloseToTray { get; init; } = true;
         [JsonProperty("theme_color")] public string? ThemeColor { get; init; }
         [JsonProperty("theme_mode")] public string ThemeMode { get; init; } = "system";
 
-        [JsonIgnore] public Settings Options => new(PeriodicChecking, Math.Clamp(Interval, 1, 3600), CheckAll,
-            AutoMarket, AutoTrades, CloseToTray, ThemeColor, ThemeMode);
+        [JsonIgnore] public Settings Options => new(CloseToTray, ThemeColor, ThemeMode);
     }
 
     internal sealed record StoredAccount(Entry Entry, SteamGuardAccount Account);
@@ -416,8 +405,7 @@ internal sealed class AccountStore(string directory)
         new()
         {
             Entries = entries.ToArray(), Encrypted = encrypted, FirstRun = firstRun,
-            PeriodicChecking = options.PeriodicChecking, Interval = options.Interval, CheckAll = options.CheckAll,
-            AutoMarket = options.AutoMarket, AutoTrades = options.AutoTrades, CloseToTray = options.CloseToTray,
+            CloseToTray = options.CloseToTray,
             ThemeColor = options.ThemeColor, ThemeMode = options.ThemeMode
         };
 

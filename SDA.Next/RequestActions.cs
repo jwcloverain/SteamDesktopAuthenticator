@@ -7,15 +7,14 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using SteamAuth;
+using StoredAccount = SdaNext.AccountStore.StoredAccount;
 
 namespace SdaNext;
 
 public partial class AuthenticatorView
 {
+    private StoredAccount? requestsAccount;
     private readonly List<(CheckBox Box, Confirmation Item)> tradeSelections = [];
-    private readonly HashSet<(string Account, ulong Id)> seenTrades = [];
-    private readonly HashSet<(string Account, ulong Id)> seenLogins = [];
-    private readonly HashSet<string> expiredNotices = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string[] imageDomains = ["steamstatic.com", "steamcommunity.com", "steamusercontent.com", "akamaihd.net"];
     private static readonly HttpClient imageClient = new(new HttpClientHandler { MaxConnectionsPerServer = 4 })
     {
@@ -29,41 +28,42 @@ public partial class AuthenticatorView
     {
         Requests.Children.Clear();
         tradeSelections.Clear();
+        requestsAccount = null;
     }
 
-    private async Task LoadRequests()
+    private void ResetRequestsPage()
     {
         ClearRequests();
-        var current = selected;
+        requestsAccount = selected;
         var tradePage = page == "Trades";
-        var hasAccount = current != null;
+        var hasAccount = requestsAccount != null;
         RefreshRequests.IsEnabled = hasAccount;
         ScanQr.IsVisible = !tradePage;
         ScanQr.IsEnabled = hasAccount;
         SelectAll.IsVisible = ApproveTrades.IsVisible = RejectTrades.IsVisible = tradePage;
         UpdateTradeButtons();
-        if (current == null)
-        {
-            RequestsMessage.Text = store.IsLocked && store.IsEncrypted ? "请先从账号页面解锁账号库。" : "请先添加 Steam 账号。";
-            return;
-        }
+        RequestsMessage.Text = hasAccount ? "点击「刷新列表」获取 Steam 请求。" :
+            store.IsLocked && store.IsEncrypted ? "请先从账号页面解锁账号库。" : "请先添加 Steam 账号。";
+    }
 
+    private async Task LoadRequests()
+    {
+        ResetRequestsPage();
+        if (selected is not { } current) return;
         RequestsMessage.Text = "正在从 Steam 获取请求…";
         try
         {
             var account = await EnsureSession(current.Account, interactive: true);
+            requestsAccount = selected;
             if (account == null)
             {
                 RequestsMessage.Text = "Steam 会话需要重新登录。";
                 return;
             }
 
-            if (tradePage)
+            if (page == "Trades")
             {
-                var items = await account.FetchConfirmationsAsync();
-                foreach (var item in items ?? []) Requests.Children.Add(TradeRow(item));
-                RequestsMessage.Text = tradeSelections.Count == 0 ? "没有待处理的交易或市场请求。" : $"待确认 {tradeSelections.Count} 条";
-                UpdateTradeButtons();
+                ShowTrades(await account.FetchConfirmationsAsync() ?? []);
             }
             else
             {
@@ -77,6 +77,13 @@ public partial class AuthenticatorView
             RequestsMessage.Text = "获取请求失败。";
             throw;
         }
+    }
+
+    private void ShowTrades(IEnumerable<Confirmation> items)
+    {
+        foreach (var item in items) Requests.Children.Add(TradeRow(item));
+        RequestsMessage.Text = tradeSelections.Count == 0 ? "没有待处理的交易或市场请求。" : $"待确认 {tradeSelections.Count} 条";
+        UpdateTradeButtons();
     }
 
     private Border TradeRow(Confirmation item)
@@ -271,130 +278,4 @@ public partial class AuthenticatorView
         return await RenewLogin(account, select: false) ? store.Find(account)?.Account : null;
     }
 
-    private void ApplyPolling()
-    {
-        pollTimer.Stop();
-        if (OperatingSystem.IsAndroid() || !libraryReady || store.IsLocked ||
-            !store.Options.PeriodicChecking || store.Accounts.Count == 0) return;
-        pollTimer.Interval = TimeSpan.FromSeconds(store.Options.Interval);
-        pollTimer.Start();
-    }
-
-    private async Task Poll()
-    {
-        if (busy || closeOverlay != null || selected == null) return;
-        await Run(async () =>
-        {
-            var options = store.Options;
-            var targets = options.CheckAll ? store.Accounts.ToArray() : [selected];
-            foreach (var target in targets)
-            {
-                if (target == null) continue;
-                var name = target.Account.AccountName;
-                SteamGuardAccount? account;
-                try { account = await EnsureSession(target.Account, interactive: false); }
-                catch (Exception)
-                {
-                    SetStatus($"无法刷新 {name} 的 Steam 会话。");
-                    continue;
-                }
-                if (account == null)
-                {
-                    if (target.Account.Session != null && expiredNotices.Add(name))
-                    {
-                        AttentionRequested?.Invoke(this, EventArgs.Empty);
-                        if (await Confirm("Steam 会话已过期", $"{name} 的 Steam 会话已过期。", "重新登录"))
-                            await RenewLogin(target.Account, select: false);
-                    }
-                    continue;
-                }
-                expiredNotices.Remove(name);
-
-                await PollTrades(account, options);
-                await PollLogins(account);
-            }
-        });
-    }
-
-    private async Task PollTrades(SteamGuardAccount account, AccountStore.Settings options)
-    {
-        Confirmation[] items;
-        try { items = await account.FetchConfirmationsAsync() ?? []; }
-        catch (Exception)
-        {
-            SetStatus($"无法获取 {account.AccountName} 的交易确认。");
-            return;
-        }
-
-        var automatic = items.Where(item =>
-            (item.ConfType == Confirmation.EMobileConfirmationType.MarketListing && options.AutoMarket) ||
-            (item.ConfType == Confirmation.EMobileConfirmationType.Trade && options.AutoTrades)).ToArray();
-
-        if (automatic.Length > 0)
-        {
-            try
-            {
-                await DecideTrades(account, automatic, approve: true);
-                items = items.Except(automatic).ToArray();
-            }
-            catch (Exception)
-            {
-                SetStatus($"{account.AccountName} 有交易自动确认失败，请检查待处理请求。");
-            }
-        }
-
-        var name = account.AccountName;
-        seenTrades.RemoveWhere(entry => entry.Account == name && items.All(item => item.ID != entry.Id));
-        var pending = items.Where(item => seenTrades.Add((name, item.ID))).ToArray();
-        if (pending.Length == 0) return;
-
-        AttentionRequested?.Invoke(this, EventArgs.Empty);
-        for (int index = 0; index < pending.Length; index++)
-        {
-            var item = pending[index];
-            var description = $"{name} · {index + 1}/{pending.Length}\n{item.Headline}";
-            if (item.Summary is { Count: > 0 })
-                description += "\n" + string.Join("\n", item.Summary);
-            var choice = await Choose("待处理交易", description, ("查看列表", "review"),
-                ("确认此项", "approve"), ("拒绝此项", "deny"), ("稍后处理", "skip"));
-            if (choice == "review")
-            {
-                selected = store.Find(account);
-                UpdateAccounts();
-                ShowPage("Trades");
-                await LoadRequests();
-                return;
-            }
-            if (choice is not ("approve" or "deny")) return;
-            bool approve = choice == "approve";
-            string action = approve ? "确认" : "拒绝";
-            if (await Confirm(action + "交易请求", description, action))
-                await DecideTrades(account, [item], approve);
-        }
-    }
-
-    private async Task PollLogins(SteamGuardAccount account)
-    {
-        LoginSessionConfirmation[] sessions;
-        try { sessions = await account.FetchLoginSessionsAsync(); }
-        catch (Exception)
-        {
-            SetStatus($"无法获取 {account.AccountName} 的登录请求。");
-            return;
-        }
-        var name = account.AccountName;
-        seenLogins.RemoveWhere(entry => entry.Account == name && sessions.All(session => session.ClientID != entry.Id));
-        foreach (var session in sessions)
-        {
-            if (!seenLogins.Add((name, session.ClientID))) continue;
-            AttentionRequested?.Invoke(this, EventArgs.Empty);
-            var choice = await Choose("Steam 登录请求", $"{name} · {session.DeviceFriendlyName}\n{DescribeLogin(session)}",
-                ("批准登录", "approve"), ("拒绝登录", "deny"), ("稍后处理", "skip"));
-            if (choice is "approve" or "deny")
-            {
-                await DecideLogin(account, session, choice == "approve");
-                if (page == "Logins" && selected?.Account == account) await LoadRequests();
-            }
-        }
-    }
 }
