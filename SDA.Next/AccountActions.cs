@@ -1,10 +1,10 @@
 ﻿using System.Security.Cryptography;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using SteamAuth;
 
 namespace SdaNext;
@@ -12,7 +12,6 @@ namespace SdaNext;
 public partial class AuthenticatorView
 {
     private const string Repository = "https://github.com/jwcloverain/SteamDesktopAuthenticator";
-    private static readonly HttpClient updateClient = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private async void AddClick(object? sender, RoutedEventArgs e) => await Run(AddAccountChoice);
 
@@ -58,22 +57,42 @@ public partial class AuthenticatorView
 
     private async Task ImportFile()
     {
-        var files = await Root.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        SteamGuardAccount account;
+        var stage = "打开文件选择器";
+        try
         {
-            Title = "选择 Steam Guard 账号文件",
-            FileTypeFilter = [new FilePickerFileType("Steam Guard") { Patterns = ["*.maFile", "*.json"] }]
-        });
-        if (files.Count == 0) return;
-        using var file = files[0];
-        if (file.Name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase))
+            var files = await Root.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择 Steam Guard 账号文件",
+                FileTypeFilter = OperatingSystem.IsAndroid() ? null
+                    : [new FilePickerFileType("Steam Guard") { Patterns = ["*.maFile", "*.json"] }]
+            });
+            if (files.Count == 0) return;
+            stage = "读取 maFile";
+            using var file = files[0];
+            if (file.Name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (OperatingSystem.IsAndroid())
+                    throw new InvalidDataException("请通过「导入旧版配置」选择包含 manifest.json 的 maFiles 目录。");
+                using var folder = await file.GetParentAsync()
+                    ?? throw new InvalidOperationException("请选择包含账号文件的 maFiles 目录。");
+                await ImportFolder(folder);
+                return;
+            }
+            account = await AccountStore.ReadAccount(file,
+                () => Input("解密账号文件", "请输入旧版配置中的加密口令。", "旧版口令", secret: true));
+        }
+        catch (Exception ex) when (OperatingSystem.IsAndroid() && ex is not OperationCanceledException)
         {
-            using var folder = await file.GetParentAsync()
-                ?? throw new InvalidOperationException("请选择包含账号文件的 maFiles 目录。");
-            await ImportFolder(folder);
+            LogImportFailure(stage, ex);
+            SetStatus(ex switch
+            {
+                InvalidDataException => ex.Message,
+                JsonException or CryptographicException or FormatException => "maFile 格式或密钥无效，请检查导出的文件。",
+                _ => $"无法{stage}。请从系统文件选择器重新选择本地文件。"
+            });
             return;
         }
-        var account = await AccountStore.ReadAccount(file,
-            () => Input("解密账号文件", "请输入旧版配置中的加密口令。", "旧版口令", secret: true));
 
         if (store.Find(account) != null && !await Confirm("替换账号", $"账号库已有 {account.AccountName}。是否使用导入的文件替换？", "替换"))
             return;
@@ -92,12 +111,30 @@ public partial class AuthenticatorView
         }
 
         var previousCount = store.Accounts.Count;
-        StoreNewAccount(account, await FirstAccountPasskey());
+        var password = await FirstAccountPasskey();
+        try
+        {
+            StoreNewAccount(account, password);
+        }
+        catch (Exception ex) when (OperatingSystem.IsAndroid() && ex is not OperationCanceledException)
+        {
+            LogImportFailure("保存账号", ex);
+            SetStatus("无法将账号保存到本地账号库。");
+            return;
+        }
         UpdateAccounts(account, clearSearch: true);
         ApplyPolling();
         SetStatus(store.Accounts.Count > previousCount
             ? $"已新增 {account.AccountName}，共 {store.Accounts.Count} 个账号。"
             : $"已更新 {account.AccountName}，共 {store.Accounts.Count} 个账号。");
+    }
+
+    private static void LogImportFailure(string stage, Exception exception)
+    {
+#if ANDROID
+        // Exception messages can contain filenames or account data.
+        global::Android.Util.Log.Warn("SDA.Next.Import", $"{stage}: {exception.GetType().FullName}\n{exception.StackTrace}");
+#endif
     }
 
     private async void ImportFolderClick(object? sender, RoutedEventArgs e) => await Run(ImportFolder);
@@ -119,7 +156,7 @@ public partial class AuthenticatorView
             var manifests = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = "选择旧版 maFiles 目录中的 manifest.json",
-                FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
+                FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"], MimeTypes = ["application/json"] }]
             });
             if (manifests.Count == 0) return;
             using var manifest = manifests[0];
@@ -186,12 +223,29 @@ public partial class AuthenticatorView
     private async void RemoveClick(object? sender, RoutedEventArgs e) => await Run(async () =>
     {
         if (selected is not { } current) return;
+        var description = $"将 {current.Account.AccountName} 从账号列表中移除。";
         if (store.IsEncrypted)
-            throw new InvalidOperationException("请先在设置中移除账号库加密。");
-        if (!await Confirm("移出账号", $"将 {current.Account.AccountName} 移出账号列表，并保留原 maFile。", "移出列表")) return;
-        store.Remove(current, false);
+            description += "\n恢复保留的加密 maFile 需要原 manifest.json 和加密口令。";
+
+        var action = await Dialog<string>("移除列表", description, (finish, body, actions) =>
+        {
+            var deleteFile = new CheckBox { Content = "并删除 maFile", IsChecked = false };
+            var remove = DialogButton("移除列表");
+            remove.Click += (_, _) => finish(deleteFile.IsChecked == true ? "delete" : "keep");
+            var cancel = DialogButton("取消");
+            cancel.Click += (_, _) => finish(null);
+            body.Children.Add(deleteFile);
+            actions.Children.Add(remove);
+            actions.Children.Add(cancel);
+            return cancel;
+        });
+        if (action == null) return;
+
+        var delete = action == "delete";
+        store.Remove(current, delete);
         UpdateAccounts();
-        SetStatus("已移出列表，maFile 位于 " + store.GetPath(current));
+        ApplyPolling();
+        SetStatus(delete ? "已移除账号并删除本地 maFile 文件。" : "已移除账号，maFile 位于 " + store.GetPath(current));
     });
 
     private async void ReloginClick(object? sender, RoutedEventArgs e) => await Run(async () =>
@@ -239,62 +293,64 @@ public partial class AuthenticatorView
         SetStatus(action == "email" ? "Steam Guard 已改用电子邮件验证。" : "Steam Guard 已停用。");
     });
 
+    private SettingsView CreateSettingsPanel()
+    {
+        var settings = new SettingsView();
+        settings.WindowSettings.IsVisible = SupportsCloseToTray;
+        settings.PollingCard.IsVisible = !OperatingSystem.IsAndroid();
+        settings.ShowDirectory.IsVisible = !OperatingSystem.IsAndroid();
+        settings.StorePath.Text = store.DirectoryPath;
+        settings.AboutVersion.Text = "SDA.Next · " + AppVersion.ToString(3);
+        settings.PaletteButton.Click += PaletteClick;
+        settings.ShowDirectory.Click += ShowDirectoryClick;
+        settings.Encryption.Click += EncryptionClick;
+        settings.ImportFolder.Click += ImportFolderClick;
+        settings.CheckUpdates.Click += CheckUpdatesClick;
+        settings.ProjectPage.Click += ProjectClick;
+        settings.SettingsChanged += SaveSettingsChanged;
+        return settings;
+    }
+
     private void LoadSettings()
     {
-        var options = store.Options;
-        Periodic.IsChecked = options.PeriodicChecking;
-        Interval.Value = options.Interval;
-        CheckAll.IsChecked = options.CheckAll;
-        AutoMarket.IsChecked = options.AutoMarket;
-        AutoTrades.IsChecked = options.AutoTrades;
-        AppearanceMode.SelectedIndex = options.ThemeMode switch { "light" => 1, "dark" => 2, _ => 0 };
-        CloseBehavior.SelectedIndex = options.CloseToTray ? 0 : 1;
-        WindowSettings.IsEnabled = libraryReady;
-        AppearanceMode.IsEnabled = libraryReady;
+        if (SettingsPanel is not { } settings) return;
+        settings.LoadSettings(store.Options, store.IsLocked, libraryReady);
         UpdatePaletteAvailability();
-        SaveSettingsButton.IsEnabled = libraryReady;
-        Encryption.IsEnabled = !store.IsLocked && store.Accounts.Count > 0;
-        Encryption.Content = store.IsEncrypted ? "管理加密口令" : "设置加密口令";
-        PollingSettings.IsEnabled = !store.IsLocked;
-        PollingOptions.IsEnabled = options.PeriodicChecking;
+        settings.Encryption.IsEnabled = !store.IsLocked && store.Accounts.Count > 0;
+        settings.Encryption.Content = store.IsEncrypted ? "管理加密口令" : "设置加密口令";
     }
 
-    private void PeriodicChanged(object? sender, RoutedEventArgs e)
+    private async void SaveSettingsChanged(object? sender, EventArgs e) => await Run(async () =>
     {
-        if (PollingOptions != null) PollingOptions.IsEnabled = Periodic.IsChecked == true;
-    }
-
-    private async void SaveSettingsClick(object? sender, RoutedEventArgs e) => await Run(async () =>
-    {
+        if (!libraryReady || SettingsPanel is not { } panel || !ReferenceEquals(sender, panel)) return;
         var previous = store.Options;
-        var closeToTray = SupportsCloseToTray ? CloseBehavior.SelectedIndex == 0 : previous.CloseToTray;
-        var mode = AppearanceMode.SelectedIndex switch { 1 => "light", 2 => "dark", _ => "system" };
-        if (store.IsLocked)
+        var closeToTray = SupportsCloseToTray ? panel.CloseBehavior.SelectedIndex == 0 : previous.CloseToTray;
+        var mode = panel.AppearanceMode.SelectedIndex switch { 1 => "light", 2 => "dark", _ => "system" };
+        var preferencesOnly = store.IsLocked || OperatingSystem.IsAndroid();
+        var settings = (preferencesOnly ? previous : panel.ReadPollingSettings(previous)) with
         {
-            store.SaveWindowPreferences(closeToTray, mode);
-            (Application.Current as App)?.ApplyAppearance(mode, previous.ThemeColor);
-            SetStatus("设置已保存。");
-            return;
-        }
-
-        var settings = previous with
-        {
-            PeriodicChecking = Periodic.IsChecked == true,
-            Interval = (int)(Interval.Value ?? 5),
-            CheckAll = CheckAll.IsChecked == true,
-            AutoMarket = AutoMarket.IsChecked == true,
-            AutoTrades = AutoTrades.IsChecked == true,
             CloseToTray = closeToTray,
             ThemeMode = mode
         };
+        if (settings == previous) return;
         if ((settings.AutoMarket && !previous.AutoMarket || settings.AutoTrades && !previous.AutoTrades) &&
             !await Confirm("启用自动确认", "开启后，符合设置的交易或市场上架将不经人工确认直接提交。", "启用并保存"))
         {
             LoadSettings();
             return;
         }
-        store.SaveSettings(settings);
-        (Application.Current as App)?.ApplyAppearance(mode, settings.ThemeColor);
+        try
+        {
+            if (preferencesOnly) store.SaveWindowPreferences(closeToTray, mode);
+            else store.SaveSettings(settings);
+        }
+        catch
+        {
+            LoadSettings();
+            throw;
+        }
+        if (mode != previous.ThemeMode)
+            (Application.Current as App)?.ApplyAppearance(mode, settings.ThemeColor);
         ApplyPolling();
         SetStatus("设置已保存。");
     });
@@ -309,49 +365,14 @@ public partial class AuthenticatorView
 
     private async void ProjectClick(object? sender, RoutedEventArgs e) => await Run(() => OpenLink(Repository));
 
-    private async void HelpClick(object? sender, RoutedEventArgs e) => await Run(() =>
-        OpenLink("https://github.com/Jessecar96/SteamDesktopAuthenticator/wiki/Help!-I'm-locked-out-of-my-account"));
-
     private async Task OpenLink(string address)
     {
         if (!await Root.Launcher.LaunchUriAsync(new Uri(address)))
             SetStatus(address);
     }
 
-    private async void CheckUpdatesClick(object? sender, RoutedEventArgs e) => await Run(async () =>
-    {
-        SetStatus("正在检查更新…");
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get,
-                "https://api.github.com/repos/jwcloverain/SteamDesktopAuthenticator/releases?per_page=100");
-            request.Headers.UserAgent.ParseAdd("SDA.Next");
-            using var response = await updateClient.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-            var releases = JArray.Parse(await response.Content.ReadAsStringAsync());
-            const string tagPrefix = "sda-next-v";
-            var latest = releases.OfType<JObject>()
-                .Where(release => release.Value<bool?>("prerelease") != true)
-                .Select(release => release.Value<string>("tag_name") ?? "")
-                .Where(tag => tag.StartsWith(tagPrefix, StringComparison.Ordinal))
-                .Select(tag => (Tag: tag, Version: Version.TryParse(tag[tagPrefix.Length..], out var parsed) ? parsed : null))
-                .OrderByDescending(release => release.Version)
-                .FirstOrDefault();
-            if (latest.Version is not { } version)
-            {
-                SetStatus("暂无 SDA.Next 发布版本。");
-                return;
-            }
-            var installed = new Version(AppVersion.ToString(3));
-            SetStatus(version > installed ? $"发现新版本 {version}。" : $"已是最新版本（{installed}）。");
-            if (version > installed && await Confirm("发现更新", $"当前版本 {installed}，最新版本 {version}。", "打开发布页面"))
-                await OpenLink(Repository + "/releases/tag/" + latest.Tag);
-        }
-        catch (HttpRequestException)
-        {
-            SetStatus("获取发布信息失败，请检查网络或直接打开项目主页。");
-        }
-    });
+    private async void CheckUpdatesClick(object? sender, RoutedEventArgs e) =>
+        await Run(() => OpenLink(Repository + "/releases/latest"));
 
     private static SteamGuardAccount CopyAccount(SteamGuardAccount account) =>
         AccountStore.Parse(JsonConvert.SerializeObject(account));

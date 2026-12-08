@@ -1,0 +1,147 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:Material3.Avalonia.Controls.Primitives;assembly=Material3.Avalonia"
+             xmlns:material="clr-namespace:Material3.Avalonia.Attached.Controls;assembly=Material3.Avalonia"
+             xmlns:symbols="clr-namespace:Material3.Avalonia.Symbols;assembly=Material3.Avalonia"
+             x:Class="SdaNext.SettingsView" x:ClassModifier="internal">
+  <UserControl.Styles>
+    <Style Selector="StackPanel.settingLabel">
+      <Setter Property="Orientation" Value="Horizontal"/>
+      <Setter Property="Spacing" Value="9"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="StackPanel.settingLabel TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="icons|IconPresenter.settingIcon">
+      <Setter Property="Size" Value="20"/>
+      <Setter Property="Foreground" Value="{DynamicResource PurpleBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="14">
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <StackPanel Classes="settingLabel">
+          <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Palette}"/>
+          <TextBlock Classes="cardTitle" Text="外观"/>
+        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Classes="settingLabel">
+            <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Contrast}"/>
+            <TextBlock Text="主题模式"/>
+          </StackPanel>
+          <ComboBox x:Name="AppearanceMode" Grid.Column="1" Classes="roundedDropDown" MinWidth="126"
+                    IsEnabled="False" SelectedIndex="0" AutomationProperties.Name="主题模式">
+            <ComboBoxItem Content="跟随系统"/>
+            <ComboBoxItem Content="浅色模式"/>
+            <ComboBoxItem Content="暗黑模式"/>
+          </ComboBox>
+        </Grid>
+        <WrapPanel ItemSpacing="9" LineSpacing="5">
+          <Button x:Name="PaletteButton" Content="调色盘" IsEnabled="False"
+                  material:ButtonAssist.Icon="{symbols:Symbol Palette}"/>
+          <TextBlock x:Name="PaletteHint" Classes="muted" Text="仅在浅色模式下可用" IsVisible="False"
+                     VerticalAlignment="Center"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <StackPanel Classes="settingLabel">
+          <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol ManageAccounts}"/>
+          <TextBlock Classes="cardTitle" Text="账号文件"/>
+        </StackPanel>
+        <TextBlock x:Name="StorePath" Classes="muted" TextWrapping="Wrap"/>
+        <WrapPanel ItemSpacing="7" LineSpacing="7">
+          <Button x:Name="ShowDirectory" Content="打开目录" material:ButtonAssist.Icon="{symbols:Symbol FolderOpen}"/>
+          <Button x:Name="Encryption" Content="设置加密口令"
+                  material:ButtonAssist.Icon="{symbols:Symbol Lock}"/>
+          <Button x:Name="ImportFolder" Content="导入旧版配置"
+                  material:ButtonAssist.Icon="{symbols:Symbol DriveFolderUpload}"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="WindowSettings" Classes="card" IsVisible="False" IsEnabled="False">
+      <StackPanel Spacing="12">
+        <StackPanel Classes="settingLabel">
+          <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol DesktopWindows}"/>
+          <TextBlock Classes="cardTitle" Text="窗口"/>
+        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Classes="settingLabel">
+            <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Close}"/>
+            <TextBlock Text="点击关闭时"/>
+          </StackPanel>
+          <ComboBox x:Name="CloseBehavior" Grid.Column="1" Classes="roundedDropDown" MinWidth="132"
+                    SelectedIndex="0" AutomationProperties.Name="点击关闭时">
+            <ComboBoxItem Content="最小化到托盘"/>
+            <ComboBoxItem Content="结束程序"/>
+          </ComboBox>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="PollingCard" Classes="card">
+      <StackPanel x:Name="PollingSettings" Spacing="12">
+        <StackPanel Classes="settingLabel">
+          <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol NotificationsActive}"/>
+          <TextBlock Classes="cardTitle" Text="后台确认"/>
+        </StackPanel>
+        <CheckBox x:Name="Periodic" AutomationProperties.Name="定期检查交易和登录请求">
+          <StackPanel Classes="settingLabel">
+            <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Schedule}"/>
+            <TextBlock Text="定期检查交易和登录请求"/>
+          </StackPanel>
+        </CheckBox>
+        <ContentControl x:Name="PollingOptions" IsVisible="False"/>
+      </StackPanel>
+    </Border>
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <StackPanel Classes="settingLabel">
+          <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Info}"/>
+          <TextBlock Classes="cardTitle" Text="关于"/>
+        </StackPanel>
+        <TextBlock x:Name="AboutVersion" Classes="muted"/>
+        <WrapPanel ItemSpacing="7" LineSpacing="7">
+          <Button x:Name="CheckUpdates" Classes="primary" Content="检查更新"/>
+          <Button x:Name="ProjectPage" Content="项目主页"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+  <UserControl.Resources>
+    <DataTemplate x:Key="PollingOptionsTemplate">
+      <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Classes="settingLabel">
+              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Timer}"/>
+              <TextBlock Text="检查间隔（秒）"/>
+            </StackPanel>
+            <NumericUpDown x:Name="Interval" Grid.Column="1" Minimum="1" Maximum="3600" Width="113" FormatString="0"
+                           AutomationProperties.Name="检查间隔（秒）"/>
+          </Grid>
+          <CheckBox x:Name="CheckAll" AutomationProperties.Name="检查所有账号">
+            <StackPanel Classes="settingLabel">
+              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Groups}"/>
+              <TextBlock Text="检查所有账号"/>
+            </StackPanel>
+          </CheckBox>
+          <CheckBox x:Name="AutoMarket" AutomationProperties.Name="自动确认市场上架">
+            <StackPanel Classes="settingLabel">
+              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Storefront}"/>
+              <TextBlock Text="自动确认市场上架"/>
+            </StackPanel>
+          </CheckBox>
+          <CheckBox x:Name="AutoTrades" AutomationProperties.Name="自动确认交易">
+            <StackPanel Classes="settingLabel">
+              <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol SwapHoriz}"/>
+              <TextBlock Text="自动确认交易"/>
+            </StackPanel>
+          </CheckBox>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+</UserControl>

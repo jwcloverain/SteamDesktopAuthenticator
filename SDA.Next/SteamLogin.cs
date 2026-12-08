@@ -2,11 +2,14 @@
 using SteamKit2;
 using SteamKit2.Authentication;
 using SteamKit2.Internal;
+using Avalonia.Threading;
 
 namespace SdaNext;
 
 public partial class AuthenticatorView
 {
+    private CancellationTokenSource? steamLoginCancellation;
+
     private async Task<(string Username, SessionData Session)?> SignInWithCredentials(SteamGuardAccount? account)
     {
         var values = await InputFields("登录 Steam", account == null
@@ -20,54 +23,40 @@ public partial class AuthenticatorView
         var username = values[0].Trim();
         var password = values[1];
         values[1] = "";
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        var client = new SteamClient();
+        using var cancellation = new CancellationTokenSource();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token, timeout.Token);
+        var token = attempt.Token;
+        var connected = false;
+        steamLoginCancellation = cancellation;
+        UpdateBackgroundInput();
+        SetStatus("正在连接 Steam…", persistent: true);
         try
         {
-            SetStatus("正在连接 Steam…");
-            client.Connect();
-            using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-            connectTimeout.CancelAfter(TimeSpan.FromSeconds(25));
-            try
+            var login = Task.Run(() => AuthenticateSteam(username, password, account, async () =>
             {
-                while (!client.IsConnected) await Task.Delay(200, connectTimeout.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                throw new InvalidOperationException("连接 Steam 超时，请检查网络后重试。");
-            }
-
-            SetStatus("正在登录 Steam…");
-            var prompt = new SteamAuthenticator(account,
-                (title, message) => Input(title, message, "验证码"), timeout.Token);
-            var authentication = await client.Authentication.BeginAuthSessionViaCredentialsAsync(new AuthSessionDetails
-            {
-                Username = username,
-                Password = password,
-                IsPersistentSession = false,
-                PlatformType = EAuthTokenPlatformType.k_EAuthTokenPlatformType_MobileApp,
-                ClientOSType = EOSType.Android9,
-                Authenticator = prompt
-            }).WaitAsync(timeout.Token);
-            password = "";
-            var result = await authentication.PollingWaitForResultAsync(timeout.Token);
-            var session = new SessionData
-            {
-                SteamID = authentication.SteamID.ConvertToUInt64(),
-                AccessToken = result.AccessToken,
-                RefreshToken = result.RefreshToken
-            };
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    timeout.CancelAfter(TimeSpan.FromMinutes(5));
+                    connected = true;
+                    SetStatus("正在登录 Steam…", persistent: true);
+                });
+            }, token), token);
+            var session = await login.WaitAsync(token);
+            token.ThrowIfCancellationRequested();
             if (account?.Session?.SteamID is > 0 && account.Session.SteamID != session.SteamID)
                 throw new InvalidOperationException("登录的 Steam 账号与本地认证器不匹配。");
+            SetStatus(null);
             return (username, session);
         }
         catch (SteamKit2.Authentication.AuthenticationException)
         {
             throw new InvalidOperationException("Steam 拒绝了登录，请核对账号、密码和验证码。");
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
         {
-            throw new InvalidOperationException("Steam 登录已超时。");
+            throw new InvalidOperationException(connected ? "Steam 登录已超时。" : "连接 Steam 超时，请检查网络后重试。");
         }
         catch (OperationCanceledException)
         {
@@ -76,7 +65,100 @@ public partial class AuthenticatorView
         }
         finally
         {
-            client.Disconnect();
+            if (token.IsCancellationRequested) closeOverlay?.Invoke();
+            steamLoginCancellation = null;
+            UpdateBackgroundInput();
+        }
+    }
+
+    private async Task<SessionData> AuthenticateSteam(string username, string password, SteamGuardAccount? account,
+        Func<Task> reportConnected, CancellationToken cancellationToken)
+    {
+        SteamClient? client = null;
+        var stage = "connect";
+        try
+        {
+            foreach (var protocol in new[] { ProtocolTypes.Tcp, ProtocolTypes.WebSocket })
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var attemptClient = new SteamClient(SteamConfiguration.Create(builder =>
+                {
+                    builder.WithConnectionTimeout(TimeSpan.FromSeconds(20));
+                    builder.WithProtocolTypes(protocol);
+                }));
+                var connected = false;
+                try
+                {
+                    connected = await ConnectSteam(attemptClient, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    attemptClient.Disconnect();
+                    throw;
+                }
+                catch (Exception)
+                {
+                }
+
+                if (connected)
+                {
+                    client = attemptClient;
+                    break;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+                attemptClient.Disconnect();
+            }
+
+            if (client == null)
+                throw new InvalidOperationException("无法连接 Steam，请检查网络后重试。");
+
+            await reportConnected();
+            stage = "begin authentication session";
+            var prompt = new SteamAuthenticator(account,
+                (title, message) => Input(title, message, "验证码"), cancellationToken);
+            var authentication = await client.Authentication.BeginAuthSessionViaCredentialsAsync(new AuthSessionDetails
+            {
+                Username = username,
+                Password = password,
+                IsPersistentSession = false,
+                PlatformType = EAuthTokenPlatformType.k_EAuthTokenPlatformType_MobileApp,
+                ClientOSType = EOSType.Android9,
+                Authenticator = prompt
+            }).WaitAsync(cancellationToken);
+            password = "";
+            stage = "poll authentication session";
+            var result = await authentication.PollingWaitForResultAsync(cancellationToken);
+            return new SessionData
+            {
+                SteamID = authentication.SteamID.ConvertToUInt64(),
+                AccessToken = result.AccessToken,
+                RefreshToken = result.RefreshToken
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and
+                                   not SteamKit2.Authentication.AuthenticationException && !cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(stage == "connect"
+                ? "无法连接 Steam，请检查网络后重试。"
+                : "Steam 登录失败，请核对账号、密码和验证码。");
+        }
+        finally
+        {
+            client?.Disconnect();
+        }
+    }
+
+    private static async Task<bool> ConnectSteam(SteamClient client, CancellationToken cancellationToken)
+    {
+        client.Connect();
+        while (true)
+        {
+            var callback = await client.WaitForCallbackAsync(cancellationToken);
+            if (callback is SteamClient.ConnectedCallback)
+                return true;
+            if (callback is SteamClient.DisconnectedCallback disconnected && !disconnected.UserInitiated)
+                return false;
         }
     }
 
@@ -218,11 +300,11 @@ public partial class AuthenticatorView
             {
                 if (previousCodeWasIncorrect)
                 {
-                    var time = await TimeAligner.GetSteamTimeAsync();
+                    var time = await TimeAligner.GetSteamTimeAsync().WaitAsync(cancellationToken);
                     await Task.Delay(TimeSpan.FromSeconds(30 - time % 30), cancellationToken);
                 }
                 generated++;
-                return await account.GenerateSteamGuardCodeAsync();
+                return await account.GenerateSteamGuardCodeAsync().WaitAsync(cancellationToken);
             }
             return await Prompt("Steam Guard 验证码", previousCodeWasIncorrect
                 ? "上次验证码无效。请输入当前验证器显示的验证码。"
@@ -236,7 +318,11 @@ public partial class AuthenticatorView
 
         private async Task<string> Prompt(string title, string description)
         {
-            var value = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => requestCode(title, description));
+            var value = await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return requestCode(title, description);
+            });
             return value?.Trim() ?? throw new OperationCanceledException();
         }
     }

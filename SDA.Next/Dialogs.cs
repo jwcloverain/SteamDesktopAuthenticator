@@ -22,6 +22,13 @@ public partial class AuthenticatorView
         return button;
     }
 
+    private static Button DialogButton(string text)
+    {
+        var button = new Button { Content = text };
+        ButtonAssist.SetVariant(button, ButtonVariant.Text);
+        return button;
+    }
+
     private async Task<T?> Dialog<T>(
         string title, string description, Func<Action<T?>, StackPanel, WrapPanel, Control?> content)
         where T : class
@@ -56,13 +63,21 @@ public partial class AuthenticatorView
             }
         };
         KeyboardNavigation.SetTabNavigation(panel, KeyboardNavigationMode.Cycle);
+        var inputDialog = OperatingSystem.IsAndroid() && initialFocus is TextBox;
+        var availableHeight = Math.Max(0, Bounds.Height - 32);
         Overlay.Child = new Border
         {
             Classes = { "card" }, Width = 455, MaxWidth = Math.Max(250, Bounds.Width - 32),
-            MaxHeight = Math.Max(300, Bounds.Height - 32),
+            MaxHeight = inputDialog ? Math.Min(availableHeight, Bounds.Height * 0.48) : availableHeight,
             Padding = new Thickness(23),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = panel }
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = inputDialog ? VerticalAlignment.Top : VerticalAlignment.Center,
+            Child = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                Content = panel
+            }
         };
         closeOverlay = () => Finish(null);
         UpdateBackgroundInput();
@@ -76,14 +91,14 @@ public partial class AuthenticatorView
         {
             foreach (var (label, id) in choices)
             {
-                var button = ChoiceButton(label, actions.Children.Count == 0);
+                var button = DialogButton(label);
                 button.Click += (_, _) => finish(id);
                 actions.Children.Add(button);
             }
 
             if (choices.Length > 1 && choices.All(choice => choice.Id != "skip"))
             {
-                var cancel = ChoiceButton("取消");
+                var cancel = DialogButton("取消");
                 cancel.Click += (_, _) => finish(null);
                 actions.Children.Add(cancel);
                 return cancel;
@@ -122,7 +137,7 @@ public partial class AuthenticatorView
                 return text;
             }).ToArray();
             body.Children.Add(error);
-            var accept = ChoiceButton(submit, true);
+            var accept = DialogButton(submit);
             void Submit()
             {
                 var values = inputs.Select(input => input.Text ?? "").ToArray();
@@ -146,7 +161,7 @@ public partial class AuthenticatorView
                     args.Handled = true;
                 };
             }
-            var cancel = ChoiceButton("取消");
+            var cancel = DialogButton("取消");
             cancel.Click += (_, _) => finish(null);
             actions.Children.Add(accept);
             actions.Children.Add(cancel);

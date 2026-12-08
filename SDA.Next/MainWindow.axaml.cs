@@ -2,7 +2,9 @@
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
+using Avalonia.Input.GestureRecognizers;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -29,11 +31,14 @@ public partial class AuthenticatorView : UserControl
     private bool refreshRequestsAfterOperation;
     private bool narrow;
     private bool singleColumn;
+    private bool timeSyncStarted;
+    private int? lastSwipeId;
     private long offset;
     private string page = "Accounts";
     private StoredAccount? selected;
     private SteamGuardAccount? displayedCodeAccount;
     private long displayedCodePeriod;
+    private SettingsView? SettingsPanel => SettingsPage.Content as SettingsView;
 
     public AuthenticatorView() : this(null) { }
 
@@ -41,10 +46,19 @@ public partial class AuthenticatorView : UserControl
     {
         this.launchKey = launchKey;
         InitializeComponent();
+        if (OperatingSystem.IsAndroid())
+        {
+            TopLevel.SetAutoSafeAreaPadding(this, true);
+            ScanQr.Content = "扫描二维码";
+            PageScroll.GestureRecognizers.Add(new SwipeGestureRecognizer
+            {
+                CanHorizontallySwipe = true,
+                CanVerticallySwipe = false,
+                Threshold = 48
+            });
+            PageScroll.AddHandler(SwipeGestureEvent, SwipePage);
+        }
         ActualThemeVariantChanged += (_, _) => UpdatePaletteAvailability();
-        WindowSettings.IsVisible = SupportsCloseToTray;
-        StorePath.Text = store.DirectoryPath;
-        VersionText.Text = "SDA.Next · " + AppVersion.ToString(3);
         Accounts.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<StoredAccount>((item, _) =>
             item == null ? null : new StackPanel
             {
@@ -90,6 +104,10 @@ public partial class AuthenticatorView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        if (OperatingSystem.IsAndroid() && Application.Current?.ApplicationLifetime is IActivatableLifetime lifetime)
+            lifetime.Activated += ApplicationActivated;
+        if (OperatingSystem.IsAndroid() && TopLevel.GetTopLevel(this) is { } topLevel)
+            topLevel.BackRequested += BackRequested;
         UpdateCodeTimer();
         if (!initialized)
         {
@@ -105,11 +123,40 @@ public partial class AuthenticatorView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        if (OperatingSystem.IsAndroid() && Application.Current?.ApplicationLifetime is IActivatableLifetime lifetime)
+            lifetime.Activated -= ApplicationActivated;
+        if (OperatingSystem.IsAndroid() && TopLevel.GetTopLevel(this) is { } topLevel)
+            topLevel.BackRequested -= BackRequested;
         codeTimer.Stop();
         pollTimer.Stop();
+        steamLoginCancellation?.Cancel();
         SetStatus(null);
         closeOverlay?.Invoke();
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void ApplicationActivated(object? sender, ActivatedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!this.IsAttachedToVisualTree()) return;
+            ApplyLayout(Bounds.Width);
+            Shell.InvalidateMeasure();
+            Navigation.InvalidateMeasure();
+            PageScroll.InvalidateMeasure();
+            foreach (var control in Navigation.Children.OfType<Control>())
+                control.InvalidateVisual();
+            Shell.InvalidateVisual();
+        }, DispatcherPriority.Render);
+    }
+
+    private void BackRequested(object? sender, RoutedEventArgs e)
+    {
+        if (closeOverlay == null && !busy && page == "Accounts") return;
+        if (closeOverlay is { } close) close();
+        else if (steamLoginCancellation is { } cancellation) cancellation.Cancel();
+        else if (!busy) ShowPage("Accounts");
+        e.Handled = true;
     }
 
     private async Task Start()
@@ -161,6 +208,11 @@ public partial class AuthenticatorView : UserControl
             }
             ApplyPolling();
         });
+    }
+
+    private async Task SyncSteamTime()
+    {
+        timeSyncStarted = true;
         try
         {
             offset = await TimeAligner.GetSteamTimeAsync() - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -178,7 +230,7 @@ public partial class AuthenticatorView : UserControl
         if (narrow != compact)
         {
             narrow = compact;
-            Shell.ColumnDefinitions[0].Width = new GridLength(compact ? 0 : 211);
+            Shell.ColumnDefinitions[0].Width = new GridLength(compact ? 0 : 82);
             if (compact)
                 Shell.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             Grid.SetRow(Sidebar, compact ? 2 : 0);
@@ -186,26 +238,14 @@ public partial class AuthenticatorView : UserControl
             Grid.SetColumnSpan(Sidebar, compact ? 2 : 1);
             if (!compact && Shell.RowDefinitions.Count == 3)
                 Shell.RowDefinitions.RemoveAt(2);
-            Sidebar.Padding = compact ? new Thickness(8, 4) : new Thickness(15, 22);
+            Sidebar.Padding = compact ? new Thickness(4) : new Thickness(4, 8);
             Sidebar.BorderThickness = compact ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 1, 0);
-            Navigation.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
-            Navigation.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-            Navigation.Spacing = compact ? 2 : 6;
-            NavDivider.IsVisible = !compact;
-            foreach (var button in Navigation.Children.OfType<Button>())
-            {
-                button.Padding = compact ? new Thickness(11, 7) : new Thickness(15, 8);
-                button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-                if (button.Content is StackPanel content)
-                    content.Children.OfType<TextBlock>().Single().IsVisible = !compact;
-            }
+            Navigation.Columns = compact ? 0 : 1;
+            Navigation.Rows = compact ? 1 : 0;
             PageBody.Margin = compact ? new Thickness(15, 19, 15, 14) : new Thickness(30, 29, 30, 18);
             StatusBar.Padding = compact ? new Thickness(15, 7) : new Thickness(30, 9, 30, 11);
             PageTitle.FontSize = compact ? 30 : 40;
             PageTitle.LineHeight = compact ? 40 : 53;
-            AddAccount.Margin = compact ? new Thickness(0, 9, 0, 0) : new Thickness(12, 6, 0, 0);
-            Grid.SetRow(AddAccount, compact ? 1 : 0);
-            Grid.SetColumn(AddAccount, compact ? 0 : 1);
         }
 
         var stackCards = width < 850;
@@ -233,6 +273,25 @@ public partial class AuthenticatorView : UserControl
         if (sender is Button { Tag: string destination }) await Navigate(destination);
     }
 
+    private async void SwipePage(object? sender, SwipeGestureEventArgs e)
+    {
+        if (lastSwipeId == e.Id) return;
+        lastSwipeId = e.Id;
+        if (busy || closeOverlay != null) return;
+        var tabs = Navigation.Children.OfType<Button>().Select(button => (string?)button.Tag).ToArray();
+        var index = Array.IndexOf(tabs, page);
+        if (index < 0) return;
+        var next = e.SwipeDirection switch
+        {
+            SwipeDirection.Left => index + 1,
+            SwipeDirection.Right => index - 1,
+            _ => index
+        };
+        if (next == index || next < 0 || next >= tabs.Length || tabs[next] is not { } destination) return;
+        e.Handled = true;
+        await Navigate(destination);
+    }
+
     internal async Task Navigate(string destination)
     {
         if (busy || closeOverlay != null) return;
@@ -250,22 +309,23 @@ public partial class AuthenticatorView : UserControl
         RequestsPage.IsVisible = page is "Trades" or "Logins";
         if (wasShowingRequests && !RequestsPage.IsVisible) ClearRequests();
         SettingsPage.IsVisible = page == "Settings";
-        AboutPage.IsVisible = page == "About";
-        AddAccount.IsVisible = AccountsPage.IsVisible;
-        var headings = page switch
+        if (!SettingsPage.IsVisible) SettingsPage.Content = null;
+        AddAccount.IsPresented = AccountsPage.IsVisible;
+        PageTitle.Text = page switch
         {
-            "Trades" => ("交易确认", "查看并处理交易报价和市场上架请求。"),
-            "Logins" => ("登录请求", "核对设备和位置，或扫描 Steam 登录二维码。"),
-            "Settings" => ("设置", "管理账号文件、加密口令和后台检查。"),
-            "About" => ("关于", "查看当前版本和项目链接。"),
-            _ => ("账号", "管理 Steam 账号和 Steam Guard 验证码。")
+            "Trades" => "交易确认",
+            "Logins" => "登录请求",
+            "Settings" => "设置",
+            _ => "账号"
         };
-        PageTitle.Text = headings.Item1;
-        PageDescription.Text = headings.Item2;
         PageScroll.Offset = default;
         SetStatus(null);
         UpdateCodeTimer();
-        if (page == "Settings") LoadSettings();
+        if (SettingsPage.IsVisible)
+        {
+            SettingsPage.Content ??= CreateSettingsPanel();
+            LoadSettings();
+        }
     }
 
     private void UpdateAccounts(SteamGuardAccount? preferred = null, bool clearSearch = false)
@@ -351,6 +411,7 @@ public partial class AuthenticatorView : UserControl
         GuardAccount.Text = selected?.Account.AccountName ?? "请选择账号";
         SelectedActions.IsVisible = selected != null;
         RefreshCode();
+        if (selected != null && !timeSyncStarted) _ = SyncSteamTime();
         UpdateCodeTimer();
         AccountsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -411,7 +472,15 @@ public partial class AuthenticatorView : UserControl
             }
             return;
         }
-        if (busy) return;
+        if (busy)
+        {
+            if (e.Key == Key.Escape && steamLoginCancellation is { } cancellation)
+            {
+                cancellation.Cancel();
+                e.Handled = true;
+            }
+            return;
+        }
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Meta)) return;
         if (e.Key == Key.F && AccountsPage.IsVisible)
         {
@@ -448,18 +517,25 @@ public partial class AuthenticatorView : UserControl
         }
     }
 
-    private void SetStatus(string? message)
+    private void SetStatus(string? message, bool persistent = false)
     {
         statusTimer.Stop();
         Status.Text = message;
         StatusBar.IsVisible = !string.IsNullOrEmpty(message);
-        if (StatusBar.IsVisible) statusTimer.Start();
+        if (StatusBar.IsVisible && !persistent) statusTimer.Start();
     }
+
+    private void CancelSteamLoginClick(object? sender, RoutedEventArgs e) => steamLoginCancellation?.Cancel();
 
     private void UpdateBackgroundInput()
     {
         var blocked = busy || closeOverlay != null;
-        Shell.IsHitTestVisible = !blocked;
+        var canCancelLogin = steamLoginCancellation != null && closeOverlay == null;
+        Shell.IsHitTestVisible = !blocked || canCancelLogin;
+        PageScroll.IsHitTestVisible = !blocked;
+        Sidebar.IsHitTestVisible = !blocked;
+        AddAccount.IsHitTestVisible = !blocked;
+        CancelSteamLogin.IsVisible = canCancelLogin;
         if (blocked)
             KeyboardNavigation.SetTabNavigation(Shell, KeyboardNavigationMode.None);
         else
@@ -468,7 +544,8 @@ public partial class AuthenticatorView : UserControl
 
     private void BlockBackgroundKeyInput(object? sender, RoutedEventArgs e)
     {
-        if (!Shell.IsHitTestVisible) e.Handled = true;
+        if ((busy || closeOverlay != null) && !ReferenceEquals(e.Source, CancelSteamLogin))
+            e.Handled = true;
     }
 
     private async Task Run(Func<Task> operation)

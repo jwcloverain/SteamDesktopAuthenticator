@@ -1,80 +1,57 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:icons="clr-namespace:Material3.Avalonia.Controls.Primitives;assembly=Material3.Avalonia"
+             xmlns:controls="clr-namespace:Material3.Avalonia.Controls;assembly=Material3.Avalonia"
              xmlns:material="clr-namespace:Material3.Avalonia.Attached.Controls;assembly=Material3.Avalonia"
              xmlns:symbols="clr-namespace:Material3.Avalonia.Symbols;assembly=Material3.Avalonia"
              x:Class="SdaNext.AuthenticatorView">
-  <UserControl.Styles>
-    <Style Selector="StackPanel.settingLabel">
-      <Setter Property="Orientation" Value="Horizontal"/>
-      <Setter Property="Spacing" Value="9"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-    </Style>
-    <Style Selector="StackPanel.settingLabel TextBlock">
-      <Setter Property="VerticalAlignment" Value="Center"/>
-    </Style>
-    <Style Selector="icons|IconPresenter.settingIcon">
-      <Setter Property="Size" Value="20"/>
-      <Setter Property="Foreground" Value="{DynamicResource PurpleBrush}"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-    </Style>
-  </UserControl.Styles>
   <Grid>
-  <Grid x:Name="Shell" ColumnDefinitions="211,*" RowDefinitions="*,Auto" Background="{DynamicResource PageBrush}">
+  <Grid x:Name="Shell" ColumnDefinitions="82,*" RowDefinitions="*,Auto" Background="{DynamicResource PageBrush}">
     <Border x:Name="Sidebar" Grid.RowSpan="2" Background="{DynamicResource SidebarBrush}"
-            BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Padding="15,22">
-      <StackPanel x:Name="Navigation" Spacing="6">
-        <Button x:Name="HomeNav" Classes="nav selected" Tag="Accounts" Click="NavigateClick" ToolTip.Tip="账号" AutomationProperties.Name="账号">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <PathIcon Data="{StaticResource HomeIcon}" Width="20" Height="20"/>
-            <TextBlock Classes="navLabel" Text="账号" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-        <Button x:Name="TradesNav" Classes="nav" Tag="Trades" Click="NavigateClick" ToolTip.Tip="交易确认" AutomationProperties.Name="交易确认">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <PathIcon Data="{StaticResource TradeIcon}" Width="20" Height="20"/>
-            <TextBlock Classes="navLabel" Text="交易确认" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-        <Button x:Name="LoginsNav" Classes="nav" Tag="Logins" Click="NavigateClick" ToolTip.Tip="登录请求" AutomationProperties.Name="登录请求">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <PathIcon Data="{StaticResource LoginIcon}" Width="20" Height="20"/>
-            <TextBlock Classes="navLabel" Text="登录请求" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-        <Border x:Name="NavDivider" Margin="4,8" Height="1" Background="{DynamicResource LineBrush}"/>
-        <Button x:Name="SettingsNav" Classes="nav" Tag="Settings" Click="NavigateClick" ToolTip.Tip="设置" AutomationProperties.Name="设置">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <PathIcon Data="{StaticResource SettingsIcon}" Width="20" Height="20"/>
-            <TextBlock Classes="navLabel" Text="设置" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-        <Button x:Name="AboutNav" Classes="nav" Tag="About" Click="NavigateClick" ToolTip.Tip="关于" AutomationProperties.Name="关于">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <PathIcon Data="{StaticResource InfoIcon}" Width="20" Height="20"/>
-            <TextBlock Classes="navLabel" Text="关于" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-      </StackPanel>
+            BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Padding="4,8">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <UniformGrid x:Name="Navigation" Columns="1" RowSpacing="8" ColumnSpacing="2"
+                     MaxWidth="400" VerticalAlignment="Top">
+          <Button x:Name="HomeNav" Classes="nav selected" Tag="Accounts" Click="NavigateClick" AutomationProperties.Name="账号">
+            <StackPanel Spacing="4">
+              <Border Classes="navIndicator">
+                <PathIcon Data="{StaticResource HomeIcon}" Width="20" Height="20"/>
+              </Border>
+              <TextBlock Classes="navLabel" Text="账号"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="TradesNav" Classes="nav" Tag="Trades" Click="NavigateClick" AutomationProperties.Name="交易确认">
+            <StackPanel Spacing="4">
+              <Border Classes="navIndicator">
+                <PathIcon Data="{StaticResource TradeIcon}" Width="20" Height="20"/>
+              </Border>
+              <TextBlock Classes="navLabel" Text="交易确认"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="LoginsNav" Classes="nav" Tag="Logins" Click="NavigateClick" AutomationProperties.Name="登录请求">
+            <StackPanel Spacing="4">
+              <Border Classes="navIndicator">
+                <PathIcon Data="{StaticResource LoginIcon}" Width="20" Height="20"/>
+              </Border>
+              <TextBlock Classes="navLabel" Text="登录请求"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="SettingsNav" Classes="nav" Tag="Settings" Click="NavigateClick" AutomationProperties.Name="设置">
+            <StackPanel Spacing="4">
+              <Border Classes="navIndicator">
+                <PathIcon Data="{StaticResource SettingsIcon}" Width="20" Height="20"/>
+              </Border>
+              <TextBlock Classes="navLabel" Text="设置"/>
+            </StackPanel>
+          </Button>
+        </UniformGrid>
+      </ScrollViewer>
     </Border>
 
     <ScrollViewer x:Name="PageScroll" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="PageBody" Margin="30,29,30,18" Spacing="19" MaxWidth="1120">
-        <Grid x:Name="PageHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-          <StackPanel Spacing="6">
-            <TextBlock x:Name="PageTitle" Classes="heading" Text="账号" LineHeight="53"/>
-            <TextBlock x:Name="PageDescription" Classes="muted" FontSize="16" Text="管理 Steam 账号和 Steam Guard 验证码。" TextWrapping="Wrap"/>
-          </StackPanel>
-          <Button x:Name="AddAccount" Grid.Column="1" Classes="primary" VerticalAlignment="Top"
-                  Margin="12,6,0,0" Click="AddClick">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <PathIcon Data="{StaticResource PlusIcon}" Width="19" Height="19"/>
-              <TextBlock Text="添加账号" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-        </Grid>
+        <TextBlock x:Name="PageTitle" Classes="heading" Text="账号" LineHeight="53"/>
 
-        <StackPanel x:Name="AccountsPage" Spacing="14">
+        <StackPanel x:Name="AccountsPage" Spacing="14" Margin="0,0,0,80">
           <Border x:Name="UnlockPanel" Classes="card" IsVisible="False">
             <StackPanel Spacing="10">
               <TextBlock Classes="cardTitle" Text="解锁账号库"/>
@@ -147,7 +124,7 @@
               <WrapPanel ItemSpacing="7" LineSpacing="7">
                 <Button Content="重新登录" Click="ReloginClick"/>
                 <Button Content="刷新会话" Click="RefreshSessionClick"/>
-                <Button Content="移出列表" Click="RemoveClick"/>
+                <Button Content="移除列表" Click="RemoveClick"/>
                 <Button Content="停用验证器" Click="DeactivateClick"/>
               </WrapPanel>
             </StackPanel>
@@ -168,137 +145,26 @@
           <StackPanel x:Name="Requests" Spacing="10"/>
         </StackPanel>
 
-        <StackPanel x:Name="SettingsPage" Spacing="14" IsVisible="False">
-          <Border Classes="card">
-            <StackPanel Spacing="12">
-              <StackPanel Classes="settingLabel">
-                <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Palette}"/>
-                <TextBlock Classes="cardTitle" Text="外观"/>
-              </StackPanel>
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Classes="settingLabel">
-                  <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Contrast}"/>
-                  <TextBlock Text="主题模式"/>
-                </StackPanel>
-                <ComboBox x:Name="AppearanceMode" Grid.Column="1" Classes="roundedDropDown" MinWidth="126"
-                          IsEnabled="False" SelectedIndex="0" AutomationProperties.Name="主题模式">
-                  <ComboBoxItem Content="跟随系统"/>
-                  <ComboBoxItem Content="浅色模式"/>
-                  <ComboBoxItem Content="暗黑模式"/>
-                </ComboBox>
-              </Grid>
-              <WrapPanel ItemSpacing="9" LineSpacing="5">
-                <Button x:Name="PaletteButton" Content="调色盘" IsEnabled="False" Click="PaletteClick"
-                        material:ButtonAssist.Icon="{symbols:Symbol Palette}"/>
-                <TextBlock x:Name="PaletteHint" Classes="muted" Text="仅在浅色模式下可用" IsVisible="False"
-                           VerticalAlignment="Center"/>
-              </WrapPanel>
-            </StackPanel>
-          </Border>
-          <Border Classes="card">
-            <StackPanel Spacing="12">
-              <StackPanel Classes="settingLabel">
-                <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol ManageAccounts}"/>
-                <TextBlock Classes="cardTitle" Text="账号文件"/>
-              </StackPanel>
-              <TextBlock x:Name="StorePath" Classes="muted" TextWrapping="Wrap"/>
-              <WrapPanel ItemSpacing="7" LineSpacing="7">
-                <Button Content="打开目录" Click="ShowDirectoryClick" material:ButtonAssist.Icon="{symbols:Symbol FolderOpen}"/>
-                <Button x:Name="Encryption" Content="设置加密口令" Click="EncryptionClick"
-                        material:ButtonAssist.Icon="{symbols:Symbol Lock}"/>
-                <Button Content="导入旧版配置" Click="ImportFolderClick"
-                        material:ButtonAssist.Icon="{symbols:Symbol DriveFolderUpload}"/>
-              </WrapPanel>
-            </StackPanel>
-          </Border>
+        <ContentControl x:Name="SettingsPage" IsVisible="False"/>
 
-          <Border x:Name="WindowSettings" Classes="card" IsVisible="False" IsEnabled="False">
-            <StackPanel Spacing="12">
-              <StackPanel Classes="settingLabel">
-                <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol DesktopWindows}"/>
-                <TextBlock Classes="cardTitle" Text="窗口"/>
-              </StackPanel>
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Classes="settingLabel">
-                  <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Close}"/>
-                  <TextBlock Text="点击关闭时"/>
-                </StackPanel>
-                <ComboBox x:Name="CloseBehavior" Grid.Column="1" Classes="roundedDropDown" MinWidth="132"
-                          SelectedIndex="0" AutomationProperties.Name="点击关闭时">
-                  <ComboBoxItem Content="最小化到托盘"/>
-                  <ComboBoxItem Content="结束程序"/>
-                </ComboBox>
-              </Grid>
-            </StackPanel>
-          </Border>
-
-          <Border Classes="card">
-            <StackPanel x:Name="PollingSettings" Spacing="12">
-              <StackPanel Classes="settingLabel">
-                <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol NotificationsActive}"/>
-                <TextBlock Classes="cardTitle" Text="后台确认"/>
-              </StackPanel>
-              <CheckBox x:Name="Periodic" IsCheckedChanged="PeriodicChanged" AutomationProperties.Name="定期检查交易和登录请求">
-                <StackPanel Classes="settingLabel">
-                  <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Schedule}"/>
-                  <TextBlock Text="定期检查交易和登录请求"/>
-                </StackPanel>
-              </CheckBox>
-              <StackPanel x:Name="PollingOptions" Spacing="6">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Classes="settingLabel">
-                    <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Timer}"/>
-                    <TextBlock Text="检查间隔（秒）"/>
-                  </StackPanel>
-                  <NumericUpDown x:Name="Interval" Grid.Column="1" Minimum="1" Maximum="3600" Width="113" FormatString="0"
-                                 AutomationProperties.Name="检查间隔（秒）"/>
-                </Grid>
-                <CheckBox x:Name="CheckAll" AutomationProperties.Name="检查所有账号">
-                  <StackPanel Classes="settingLabel">
-                    <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Groups}"/>
-                    <TextBlock Text="检查所有账号"/>
-                  </StackPanel>
-                </CheckBox>
-                <CheckBox x:Name="AutoMarket" AutomationProperties.Name="自动确认市场上架">
-                  <StackPanel Classes="settingLabel">
-                    <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol Storefront}"/>
-                    <TextBlock Text="自动确认市场上架"/>
-                  </StackPanel>
-                </CheckBox>
-                <CheckBox x:Name="AutoTrades" AutomationProperties.Name="自动确认交易">
-                  <StackPanel Classes="settingLabel">
-                    <icons:IconPresenter Classes="settingIcon" Value="{symbols:Symbol SwapHoriz}"/>
-                    <TextBlock Text="自动确认交易"/>
-                  </StackPanel>
-                </CheckBox>
-              </StackPanel>
-            </StackPanel>
-          </Border>
-          <Button x:Name="SaveSettingsButton" Classes="primary" Content="保存设置" IsEnabled="False" Click="SaveSettingsClick"
-                  material:ButtonAssist.Icon="{symbols:Symbol Save}"/>
-        </StackPanel>
-
-        <StackPanel x:Name="AboutPage" IsVisible="False">
-          <Border Classes="card">
-            <StackPanel Spacing="12">
-              <TextBlock Classes="cardTitle" Text="Steam Desktop Authenticator"/>
-              <TextBlock x:Name="VersionText" Classes="muted"/>
-              <WrapPanel ItemSpacing="7" LineSpacing="7">
-                <Button Classes="primary" Content="检查更新" Click="CheckUpdatesClick"/>
-                <Button Content="项目主页" Click="ProjectClick"/>
-                <Button Content="账号恢复帮助" Click="HelpClick"/>
-              </WrapPanel>
-            </StackPanel>
-          </Border>
-        </StackPanel>
       </StackPanel>
     </ScrollViewer>
 
+    <controls:FloatingActionButton x:Name="AddAccount" Grid.Column="1"
+                                   HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                   Margin="0,0,24,24" Cursor="Hand" Size="Small" Variant="PrimaryContainer"
+                                   Icon="{symbols:Symbol Add}" Content="添加账号" IsExtended="True"
+                                   AutomationProperties.Name="添加账号" Click="AddClick"/>
+
     <Border Grid.Row="1" Grid.Column="1" x:Name="StatusBar" Padding="30,9,30,11" IsVisible="False"
             BorderThickness="0,1,0,0" BorderBrush="{DynamicResource LineBrush}">
-      <TextBlock x:Name="Status" Classes="muted" TextWrapping="Wrap"/>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="Status" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        <Button x:Name="CancelSteamLogin" Grid.Column="1" Content="取消登录" IsVisible="False"
+                material:ButtonAssist.Variant="Text" Click="CancelSteamLoginClick"/>
+      </Grid>
     </Border>
   </Grid>
-    <Border x:Name="Overlay" IsVisible="False" Background="#44251B3C" Padding="16"/>
+    <Border x:Name="Overlay" IsVisible="False" Background="#66000000" Padding="16"/>
   </Grid>
 </UserControl>

@@ -274,7 +274,8 @@ public partial class AuthenticatorView
     private void ApplyPolling()
     {
         pollTimer.Stop();
-        if (!libraryReady || store.IsLocked || !store.Options.PeriodicChecking || store.Accounts.Count == 0) return;
+        if (OperatingSystem.IsAndroid() || !libraryReady || store.IsLocked ||
+            !store.Options.PeriodicChecking || store.Accounts.Count == 0) return;
         pollTimer.Interval = TimeSpan.FromSeconds(store.Options.Interval);
         pollTimer.Start();
     }

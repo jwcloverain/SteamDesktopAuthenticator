@@ -14,7 +14,7 @@
 <h3 align="center" style="margin-bottom:0">
   <a href="https://github.com/jwcloverain/SteamDesktopAuthenticator/releases/latest">[Download SDA.Next]</a>
 </h3>
-<p align="center">Supports Windows 10 and up.</p>
+<p align="center">Supports Windows 10 and later, and Android 7.0 and later.</p>
 <br>
 
 **Clicking "Download ZIP" will not work!** This project uses git submodules so you must use git to download it properly. Using [GitHub Desktop](https://desktop.github.com/) is an easy way to do that.
@@ -38,6 +38,35 @@ If you did not follow the directions and did not write your revocation code down
 - You may be asked to set up encryption, this is to make sure if someone gains access to your computer they can't steal your Steam account from this program. This is optional but highly recommended.
 - Select your account from the list to view the current login code, and click `Trade Confirmations` to see pending trade confirmations.
 - For your safety, remember to get Steam Guard backup codes! Follow [this link](https://store.steampowered.com/twofactor/manage) and click "Get Backup Codes," then print out that page and save it in a safe place. You can use these codes if you lose access to your authenticator.
+
+### Android build
+
+Install the .NET 10 SDK, the `android` workload, JDK 17, and Android SDK Platform 36 with Build Tools 36.0.0. To build an APK for an ARM64 phone, run the following from the repository root.
+
+```sh
+dotnet restore SDA.Next/SDA.Next.csproj -p:EnableAndroid=true -p:Configuration=Release -p:RunAOTCompilation=false -p:PublishTrimmed=false -r android-arm64
+dotnet publish SDA.Next/SDA.Next.csproj -p:EnableAndroid=true -p:RunAOTCompilation=false -p:PublishTrimmed=false -f net10.0-android -c Release -r android-arm64 --no-restore
+```
+
+Install `com.jwcloverain.sdanext-Signed.apk` from `SDA.Next/bin/Release/net10.0-android/android-arm64/publish/`.
+
+### Android release signing
+
+In the GitHub repository, open **Settings → Secrets and variables → Actions** and configure the following values.
+
+| Type | Name | Value |
+| --- | --- | --- |
+| Secret | `ANDROID_KEYSTORE` | Base64-encoded PKCS#12 (`.p12`) release keystore |
+| Secret | `ANDROID_KEYSTORE_PASSWORD` | Password used to open the PKCS#12 file and signing key |
+| Variable | `ANDROID_KEY_ALIAS` | Signing key alias |
+
+To copy the Base64 value for `ANDROID_KEYSTORE` to the clipboard on Windows, run the following PowerShell command with the path to your keystore.
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path 'release.p12').Path)) | Set-Clipboard
+```
+
+Push a new tag in the format `sda-next-v<version>` that matches the version in `SDA.Next/SDA.Next.csproj`. The workflow publishes the signed `SDA.Next-<version>-android-arm64.apk` and Windows ZIP to the same GitHub Release. Release APKs use APK Signature Scheme v2 and v3 and require Android 7.0 (API 24) or later. Use the same release signing key for future APK updates.
 
 
 

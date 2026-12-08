@@ -6,35 +6,23 @@
              xmlns:tokens="clr-namespace:Material3.Avalonia.Markup;assembly=Material3.Avalonia"
              x:Class="SdaNext.App">
   <Application.Resources>
-    <SolidColorBrush x:Key="PageBrush" Color="#F8F6FC"/>
-    <SolidColorBrush x:Key="SidebarBrush" Color="#F0ECF8"/>
-    <SolidColorBrush x:Key="CardBrush" Color="#FFFEFF"/>
-    <SolidColorBrush x:Key="LineBrush" Color="#E9E3F1"/>
-    <SolidColorBrush x:Key="InkBrush" Color="#1C162A"/>
-    <SolidColorBrush x:Key="MutedBrush" Color="#60566E"/>
-    <SolidColorBrush x:Key="PurpleBrush" Color="#5B3E9E"/>
-    <SolidColorBrush x:Key="LavenderBrush" Color="#E7DDF9"/>
-    <SolidColorBrush x:Key="NavHoverBrush" Color="#EDE5F7"/>
-    <SolidColorBrush x:Key="NavPressedBrush" Color="#DDCFF4"/>
-    <SolidColorBrush x:Key="OnPrimaryBrush" Color="White"/>
-    <SolidColorBrush x:Key="PrimaryFillBrush" Color="#5B3E9E"/>
-    <Color x:Key="SystemAccentColor">#6846AE</Color>
     <StreamGeometry x:Key="ShieldIcon">M12 2 L21 6 V11 C21 16 17 20 12 22 C7 20 3 16 3 11 V6 Z M12 4.2 L5 7.3 V11 C5 14.6 7.8 18.1 12 19.8 C16.2 18.1 19 14.6 19 11 V7.3 Z M10.5 14.9 L7.5 11.9 L8.9 10.5 L10.5 12.1 L15.1 7.5 L16.5 8.9 Z</StreamGeometry>
     <StreamGeometry x:Key="HomeIcon">M12 2 L22 10 L20.6 11.7 L20 11.2 V21 H14 V15 H10 V21 H4 V11.2 L3.4 11.7 L2 10 Z</StreamGeometry>
     <StreamGeometry x:Key="TradeIcon">M2 7 H17 L14 4 L15.5 2.5 L21 8 L15.5 13.5 L14 12 L17 9 H2 Z M22 15 V17 H7 L10 20 L8.5 21.5 L3 16 L8.5 10.5 L10 12 L7 15 Z</StreamGeometry>
     <StreamGeometry x:Key="LoginIcon">M3 3 H15 V5 H5 V19 H15 V21 H3 Z M16 6 L22 12 L16 18 L14.6 16.6 L18.2 13 H9 V11 H18.2 L14.6 7.4 Z</StreamGeometry>
     <StreamGeometry x:Key="SettingsIcon">F0 M10 2 H14 L14.5 5 L16.6 6 L19.4 5 L21.4 8.4 L19.2 10.5 V13.5 L21.4 15.6 L19.4 19 L16.6 18 L14.5 19 L14 22 H10 L9.5 19 L7.4 18 L4.6 19 L2.6 15.6 L4.8 13.5 V10.5 L2.6 8.4 L4.6 5 L7.4 6 L9.5 5 Z M12 8 A4 4 0 1 0 12 16 A4 4 0 1 0 12 8</StreamGeometry>
     <StreamGeometry x:Key="InfoIcon">F0 M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2 M12 4 A8 8 0 1 0 12 20 A8 8 0 1 0 12 4 M11 10 H13 V17 H11 Z M11 7 H13 V9 H11 Z</StreamGeometry>
-    <StreamGeometry x:Key="PlusIcon">M11 3 H13 V11 H21 V13 H13 V21 H11 V13 H3 V11 H11 Z</StreamGeometry>
     <StreamGeometry x:Key="PersonIcon">M12 2.5 A4.5 4.5 0 1 1 12 11.5 A4.5 4.5 0 1 1 12 2.5 M4 20.5 V18.5 C4 15.5 7.5 13 12 13 C16.5 13 20 15.5 20 18.5 V20.5 Z</StreamGeometry>
     <StreamGeometry x:Key="SearchIcon">F0 M10 3 A7 7 0 1 0 10 17 A7 7 0 1 0 10 3 M10 5 A5 5 0 1 0 10 15 A5 5 0 1 0 10 5 M15 14 L22 21 L20.5 22.5 L13.5 15.5 Z</StreamGeometry>
-    <ControlTheme x:Key="NavigationButtonTheme" TargetType="Button">
+    <ControlTheme x:Key="FlatButtonTheme" TargetType="Button">
       <Setter Property="Template">
         <ControlTemplate>
           <ContentPresenter Name="PART_ContentPresenter"
                             Content="{TemplateBinding Content}"
                             ContentTemplate="{TemplateBinding ContentTemplate}"
                             Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{TemplateBinding CornerRadius}"
                             HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalContentAlignment="Center"
@@ -107,32 +95,61 @@
       <Setter Property="material:ButtonAssist.Variant" Value="Filled"/>
     </Style>
     <Style Selector="Button.nav">
-      <Setter Property="Theme" Value="{StaticResource NavigationButtonTheme}"/>
+      <Setter Property="Theme" Value="{StaticResource FlatButtonTheme}"/>
+      <Setter Property="FocusAdorner" Value="{x:Null}"/>
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="CornerRadius" Value="14"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="12"/>
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
-      <Setter Property="HorizontalContentAlignment" Value="Left"/>
-      <Setter Property="MinHeight" Value="49"/>
-      <Setter Property="Padding" Value="15,8"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="MinHeight" Value="64"/>
+      <Setter Property="Padding" Value="0"/>
       <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
     </Style>
-    <Style Selector="Button.nav TextBlock">
-      <Setter Property="FontSize" Value="15"/>
+    <Style Selector="Button.nav TextBlock.navLabel">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="TextAlignment" Value="Center"/>
     </Style>
-    <Style Selector="Button.nav.selected">
-      <Setter Property="Background" Value="{DynamicResource LavenderBrush}"/>
-      <Setter Property="Foreground" Value="{DynamicResource PurpleBrush}"/>
+    <Style Selector="Button.nav Border.navIndicator">
+      <Setter Property="Width" Value="56"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="CornerRadius" Value="16"/>
     </Style>
-    <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+    <Style Selector="Button.nav:pointerover Border.navIndicator">
       <Setter Property="Background" Value="{DynamicResource NavHoverBrush}"/>
     </Style>
-    <Style Selector="Button.nav:pressed /template/ ContentPresenter">
+    <Style Selector="Button.nav.selected">
+      <Setter Property="Foreground" Value="{DynamicResource PurpleBrush}"/>
+    </Style>
+    <Style Selector="Button.nav.selected Border.navIndicator">
+      <Setter Property="Background" Value="{DynamicResource LavenderBrush}"/>
+    </Style>
+    <Style Selector="Button.nav:pressed Border.navIndicator">
       <Setter Property="Background" Value="{DynamicResource NavPressedBrush}"/>
     </Style>
-    <Style Selector="Button.nav:focus-visible /template/ ContentPresenter">
+    <Style Selector="Button.nav:focus-visible">
       <Setter Property="BorderBrush" Value="{DynamicResource PurpleBrush}"/>
+    </Style>
+    <Style Selector="Button.paletteSwatch">
+      <Setter Property="Theme" Value="{StaticResource FlatButtonTheme}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="FocusAdorner" Value="{x:Null}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="MinWidth" Value="34"/>
+      <Setter Property="Padding" Value="4"/>
+    </Style>
+    <Style Selector="Button.paletteSwatch:pointerover">
+      <Setter Property="Background" Value="{DynamicResource NavHoverBrush}"/>
+    </Style>
+    <Style Selector="Button.paletteSwatch:pressed">
+      <Setter Property="Background" Value="{DynamicResource NavPressedBrush}"/>
+    </Style>
+    <Style Selector="Button.paletteSwatch:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource PurpleBrush}"/>
     </Style>
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource CardBrush}"/>

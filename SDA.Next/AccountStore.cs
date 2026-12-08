@@ -192,17 +192,26 @@ internal sealed class AccountStore(string directory)
     public static async Task<SteamGuardAccount> ReadAccount(IStorageFile file, Func<Task<string?>> requestPassword)
     {
         var json = await Read(file);
+        var entryFromName = new Entry(file.Name);
+        bool isJson = json.TrimStart().StartsWith('{');
+        if (OperatingSystem.IsAndroid())
+        {
+            // A document picker grant gives access to the selected file.
+            if (!isJson)
+                throw new InvalidDataException("此文件不是可直接读取的 maFile。若文件已加密，请通过「导入旧版配置」选择含 manifest.json 的 maFiles 目录。");
+            return Decode(json, entryFromName, false, null);
+        }
+
         using var folder = await file.GetParentAsync();
         if (folder != null)
         {
             using var manifestFile = await folder.GetFileAsync("manifest.json");
             if (manifestFile != null)
             {
-                bool isJson = json.TrimStart().StartsWith('{');
                 Manifest? index = null;
                 try { index = ParseManifest(await Read(manifestFile)); }
                 catch (Exception ex) when (isJson && (ex is JsonException or InvalidDataException)) { }
-                var entry = index?.Entries.FirstOrDefault(e => string.Equals(e.Filename, file.Name, StringComparison.OrdinalIgnoreCase));
+                var entry = index?.Entries.FirstOrDefault(e => string.Equals(e.Filename, entryFromName.Filename, StringComparison.OrdinalIgnoreCase));
                 if (entry != null)
                 {
                     bool encrypted = !isJson && index!.Encrypted;
@@ -211,7 +220,7 @@ internal sealed class AccountStore(string directory)
                 }
             }
         }
-        return Decode(json, new Entry(file.Name), false, null);
+        return Decode(json, entryFromName, false, null);
     }
 
     private static SteamGuardAccount Decode(string contents, Entry entry, bool encrypted, string? password)

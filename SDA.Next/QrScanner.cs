@@ -1,15 +1,22 @@
-﻿using System.ComponentModel;
+﻿#if !ANDROID
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using SkiaSharp;
 using ZXing;
 using ZXing.Common;
+#endif
 
 namespace SdaNext;
 
 internal static class QrScanner
 {
+#if ANDROID
+    public static Task<string?> ScanCameraAsync() =>
+        MainActivity.Current?.ScanQrAsync()
+        ?? Task.FromException<string?>(new InvalidOperationException("Android 活动尚未就绪。"));
+#else
     public static string Decode(Stream image)
     {
         using var bitmap = SKBitmap.Decode(image) ?? throw new InvalidDataException("无法读取二维码图片。");
@@ -49,6 +56,7 @@ internal static class QrScanner
         throw new InvalidDataException("未找到可识别的 Steam 登录二维码。");
     }
 
+#if !ANDROID
     public static async Task<string> ScanScreen(Window window)
     {
         window.Hide();
@@ -67,7 +75,7 @@ internal static class QrScanner
                     ("grim", []),
                     ("import", ["-window", "root"])
                 ]);
-            throw new InvalidOperationException("当前平台请使用二维码图片或登录链接。");
+            throw new InvalidOperationException("当前平台不支持截屏扫描。");
         }
         finally
         {
@@ -122,7 +130,7 @@ internal static class QrScanner
             directory.Delete();
         }
         if (captured) throw new InvalidDataException("未找到可识别的 Steam 登录二维码。");
-        throw new InvalidOperationException("无法截取屏幕。请检查录屏权限或改用二维码图片。");
+        throw new InvalidOperationException("无法截取屏幕。请检查截屏权限和系统截图工具。");
     }
 
     private static string CaptureWindows()
@@ -183,4 +191,6 @@ internal static class QrScanner
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint item);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
     [DllImport("gdi32.dll")] private static extern bool BitBlt(nint dest, int dx, int dy, int width, int height, nint source, int sx, int sy, uint operation);
+#endif
+#endif
 }

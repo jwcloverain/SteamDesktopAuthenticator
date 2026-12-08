@@ -2,16 +2,26 @@
   <PropertyGroup>
     <OutputType Condition="'$(TargetFramework)' == 'net10.0'">WinExe</OutputType>
     <OutputType Condition="'$(TargetFramework)' == 'net10.0-android'">Exe</OutputType>
-    <!-- Android target is intentionally opt-in until the Android workload is installed.
-         Build with -p:EnableAndroid=true to enable net10.0-android. -->
+    <!-- Select Android explicitly so the desktop build does not require the Android SDK. -->
     <TargetFrameworks>net10.0</TargetFrameworks>
-    <TargetFrameworks Condition="'$(EnableAndroid)' == 'true'">net10.0;net10.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="'$(EnableAndroid)' == 'true'">net10.0-android</TargetFrameworks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationTitle>Steam Desktop Authenticator</ApplicationTitle>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <ApplicationIcon Condition="'$(TargetFramework)' == 'net10.0'">Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <ApplicationId>com.jwcloverain.sdanext</ApplicationId>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>$([System.Version]::Parse('$(Version)').Major)$([System.Version]::Parse('$(Version)').Minor.ToString('D3'))$([System.Version]::Parse('$(Version)').Build.ToString('D3'))</ApplicationVersion>
+    <AndroidMinimumSupportedApiLevel>24</AndroidMinimumSupportedApiLevel>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <AndroidManifest>Platforms\Android\AndroidManifest.xml</AndroidManifest>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(RuntimeIdentifier)' == 'win-x64' And '$(SelfContained)' == 'false'
                             And '$(PublishSingleFile)' != 'true' And '$(PublishTrimmed)' != 'true' And '$(PublishReadyToRun)' != 'true'
@@ -23,15 +33,19 @@
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" Condition="'$(TargetFramework)' == 'net10.0'" />
     <PackageReference Include="Avalonia.Android" Version="12.2.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Material3.Avalonia" Version="1.0.2" />
+    <PackageReference Include="Material3.Avalonia" Version="1.0.4" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="SteamKit2" Version="3.5.0" />
-    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" Condition="'$(TargetFramework)' != 'net10.0-android'" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="Xamarin.Google.MLKit.BarcodeScanning" Version="117.3.0.5" Condition="'$(TargetFramework)' == 'net10.0-android'" />
     <ProjectReference Include="..\lib\SteamAuth\SteamAuth\SteamAuth.csproj" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\app.ico" />
     <AvaloniaXaml Remove="DesktopWindow.axaml" Condition="'$(TargetFramework)' == 'net10.0-android'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <Using Remove="Android.App;Android.Widget;Android.OS.Bundle" />
   </ItemGroup>
 </Project>

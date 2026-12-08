@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using System.Windows.Input;
 
 namespace SdaNext;
@@ -13,6 +14,7 @@ internal sealed partial class MainWindow : Window
     private readonly NativeMenuItem trayAccountSelector;
     private readonly NativeMenu trayAccounts;
     private readonly WindowsTrayIcon? windowsTray;
+    private DispatcherTimer? releaseMemoryTimer;
     private bool silent;
 
     public MainWindow(IClassicDesktopStyleApplicationLifetime desktop, LaunchOptions options)
@@ -50,7 +52,8 @@ internal sealed partial class MainWindow : Window
 
         view.AccountsChanged += UpdateTrayAccounts;
         view.AttentionRequested += (_, _) => Restore();
-        Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        Closed += (_, _) => releaseMemoryTimer?.Stop();
+        Opened += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             if (silent && !view.NeedsAttention)
             {
@@ -119,7 +122,23 @@ internal sealed partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
         if (change.Property == WindowStateProperty || change.Property == IsVisibleProperty)
+        {
             view?.UpdateCodeTimer();
+            if (!OperatingSystem.IsWindows() || view == null) return;
+
+            releaseMemoryTimer?.Stop();
+            if (!IsVisible || WindowState == WindowState.Minimized)
+            {
+                releaseMemoryTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background,
+                    (_, _) =>
+                    {
+                        releaseMemoryTimer!.Stop();
+                        // Return unused managed heap memory after the window has settled in the background.
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                    });
+                releaseMemoryTimer.Start();
+            }
+        }
     }
 
 }

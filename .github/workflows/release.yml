@@ -37,6 +37,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Install JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Verify release version
         run: |
           $version = dotnet msbuild "$env:PROJECT_PATH" -getProperty:Version
@@ -46,6 +52,7 @@ jobs:
           }
           "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
           "ARCHIVE_NAME=SDA.Next-$version-win-x64.zip" >> $env:GITHUB_ENV
+          "APK_NAME=SDA.Next-$version-android-arm64.apk" >> $env:GITHUB_ENV
 
       - name: Restore dependencies from NuGet and GitHub Packages
         env:
@@ -66,11 +73,70 @@ jobs:
           }
           Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/$env:ARCHIVE_NAME"
 
-      - name: Upload build artifact
+      - name: Install Android workload and SDK packages
+        run: |
+          dotnet workload install android
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sdkManager = Join-Path $env:ANDROID_HOME 'cmdline-tools/latest/bin/sdkmanager.bat'
+          & $sdkManager --install 'platforms;android-36' 'build-tools;36.0.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish Android ARM64 application
+        env:
+          NuGetPackageSourceCredentials_github: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }};ValidAuthenticationTypes=Basic
+        run: |
+          dotnet publish "$env:PROJECT_PATH" -c Release -f net10.0-android -r android-arm64 -p:EnableAndroid=true -p:RunAOTCompilation=false -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false "-p:AndroidSdkDirectory=$env:ANDROID_HOME" "-p:JavaSdkDirectory=$env:JAVA_HOME" -o artifacts/publish-android
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Sign and verify Android APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+        run: |
+          foreach ($name in @('ANDROID_KEYSTORE', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Configure $name in the repository's Actions secrets and variables."
+            }
+          }
+
+          $unsignedApk = 'artifacts/publish-android/com.jwcloverain.sdanext.apk'
+          if (!(Test-Path -LiteralPath $unsignedApk -PathType Leaf)) {
+            throw 'The unsigned APK is missing from the publish output.'
+          }
+          $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
+          $zipalign = Join-Path $buildTools 'zipalign.exe'
+          $apksigner = Join-Path $buildTools 'apksigner.bat'
+          $alignedApk = Join-Path $env:RUNNER_TEMP 'sda-next-aligned.apk'
+          $signedApk = "artifacts/$env:APK_NAME"
+          $keystore = Join-Path $env:RUNNER_TEMP 'sda-next-release.p12'
+          try {
+            & $zipalign -P 16 -f 4 "$unsignedApk" "$alignedApk"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:ANDROID_KEYSTORE))
+            & $apksigner sign --ks "$keystore" --ks-type PKCS12 --ks-key-alias "$env:ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$signedApk" "$alignedApk"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $apksigner verify --verbose "$signedApk"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $zipalign -c -P 16 4 "$signedApk"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          finally {
+            Remove-Item -LiteralPath $keystore, $alignedApk -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ github.ref_name }}-win-x64
           path: artifacts/${{ env.ARCHIVE_NAME }}
+          if-no-files-found: error
+
+      - name: Upload signed Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.ref_name }}-android-arm64
+          path: artifacts/${{ env.APK_NAME }}
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -79,10 +145,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $archive = "artifacts/$env:ARCHIVE_NAME"
+          $apk = "artifacts/$env:APK_NAME"
           gh release view "$env:GITHUB_REF_NAME" *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "$env:GITHUB_REF_NAME" "$archive" --clobber
+            gh release upload "$env:GITHUB_REF_NAME" "$archive" "$apk" --clobber
           } else {
-            gh release create "$env:GITHUB_REF_NAME" "$archive" --verify-tag --title "SDA.Next $env:RELEASE_VERSION" --latest --notes 'Windows x64. Requires the .NET 10 Runtime. Extract the ZIP and run SDA.Next.exe.'
+            gh release create "$env:GITHUB_REF_NAME" "$archive" "$apk" --verify-tag --title "SDA.Next $env:RELEASE_VERSION" --latest --notes 'Windows x64 requires the .NET 10 Runtime. Extract the ZIP and run SDA.Next.exe. The signed APK supports ARM64 phones running Android 7.0 or later.'
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

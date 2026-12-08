@@ -15,6 +15,8 @@ public partial class App : Application
     internal const string DefaultThemeColor = "#6846AE";
     private string themeMode = "system";
     private string? themeColor;
+    private (bool Dark, Color Color)? appliedAppearance;
+    private ResourceDictionary? themeBrushes;
 
     internal bool IsDarkTheme => ActualThemeVariant == ThemeVariant.Dark;
 
@@ -64,23 +66,35 @@ public partial class App : Application
 
     private void ApplyThemeResources()
     {
+        var dark = IsDarkTheme;
         var defaultColor = Color.Parse(DefaultThemeColor);
-        var color = !IsDarkTheme && Color.TryParse(themeColor ?? DefaultThemeColor, out var parsed) && parsed.A == 255
+        var color = !dark && Color.TryParse(themeColor ?? DefaultThemeColor, out var parsed) && parsed.A == 255
             ? parsed : defaultColor;
+        if (appliedAppearance == (dark, color)) return;
+
         if (Styles.OfType<MaterialTheme>().FirstOrDefault() is { } material)
         {
-            material.Mode = IsDarkTheme ? ThemeMode.Dark : ThemeMode.Light;
+            material.Mode = dark ? ThemeMode.Dark : ThemeMode.Light;
             material.SourceColor = color;
         }
 
-        Resources["SystemAccentColor"] = IsDarkTheme ? Color.Parse("#D4BFFF") : color;
-        if (IsDarkTheme)
-        {
-            SetDarkBrushes();
-            return;
-        }
+        var brushes = dark ? CreateDarkBrushes() : CreateLightBrushes(color, defaultColor);
+        brushes["SystemAccentColor"] = dark ? Color.Parse("#D4BFFF") : color;
+        // Populate the dictionary before attaching it so each color change invalidates resources only once.
+        var merged = Resources.MergedDictionaries;
+        if (themeBrushes == null)
+            merged.Add(brushes);
+        else
+            merged[merged.IndexOf(themeBrushes)] = brushes;
+        themeBrushes = brushes;
+        appliedAppearance = (dark, color);
+    }
+
+    private static ResourceDictionary CreateLightBrushes(Color color, Color defaultColor)
+    {
+        var brushes = new ResourceDictionary();
         void SetBrush(string key, string original, Color changed) =>
-            Resources[key] = new SolidColorBrush(color == defaultColor ? Color.Parse(original) : changed);
+            brushes[key] = new SolidColorBrush(color == defaultColor ? Color.Parse(original) : changed);
         var primary = Blend(color, Colors.Black, 0.32);
         if (Luminance(primary) > 0.183)
             primary = Blend(color, Colors.Black, 0.55);
@@ -97,11 +111,13 @@ public partial class App : Application
         SetBrush("NavPressedBrush", "#DDCFF4", Blend(color, Colors.White, 0.75));
         SetBrush("OnPrimaryBrush", "#FFFFFF", Colors.White);
         SetBrush("PrimaryFillBrush", "#5B3E9E", primary);
+        return brushes;
     }
 
-    private void SetDarkBrushes()
+    private static ResourceDictionary CreateDarkBrushes()
     {
-        void Set(string key, string value) => Resources[key] = new SolidColorBrush(Color.Parse(value));
+        var brushes = new ResourceDictionary();
+        void Set(string key, string value) => brushes[key] = new SolidColorBrush(Color.Parse(value));
         Set("PageBrush", "#17141D");
         Set("SidebarBrush", "#211C2A");
         Set("CardBrush", "#262130");
@@ -114,6 +130,7 @@ public partial class App : Application
         Set("NavPressedBrush", "#4B3A66");
         Set("OnPrimaryBrush", "#28183E");
         Set("PrimaryFillBrush", "#D4BFFF");
+        return brushes;
     }
 
     private static Color Blend(Color source, Color target, double amount) =>
@@ -134,14 +151,17 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-#if !ANDROID
+#if ANDROID
+        if (ApplicationLifetime is IActivityApplicationLifetime activity)
+            activity.MainViewFactory = () => new AuthenticatorView();
+#else
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             desktop.MainWindow = new MainWindow(desktop, LaunchOptions.Parse(desktop.Args ?? []));
         }
 #endif
-        if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
+        else if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
             singleView.MainView = new AuthenticatorView();
         base.OnFrameworkInitializationCompleted();
     }
