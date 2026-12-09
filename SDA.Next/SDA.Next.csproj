@@ -1,4 +1,5 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
   <PropertyGroup>
     <OutputType Condition="'$(TargetFramework)' == 'net10.0'">WinExe</OutputType>
     <OutputType Condition="'$(TargetFramework)' == 'net10.0-android'">Exe</OutputType>
@@ -33,7 +34,7 @@
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" Condition="'$(TargetFramework)' == 'net10.0'" />
     <PackageReference Include="Avalonia.Android" Version="12.2.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
-    <PackageReference Include="Material3.Avalonia-jwcloverain" Version="1.0.4-preview.2" />
+    <PackageReference Include="Material3.Avalonia-jwcloverain" Version="1.0.4-preview.2" GeneratePathProperty="true" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="SteamKit2" Version="3.5.0" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" Condition="'$(TargetFramework)' != 'net10.0-android'" />
@@ -48,4 +49,8 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
     <Using Remove="Android.App;Android.Widget;Android.OS.Bundle" />
   </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <!-- Preview 2 auto-imports only the symbol manifest. Import the font targets after SDK resource setup. -->
+  <Import Project="$(PkgMaterial3_Avalonia-jwcloverain)\buildTransitive\Material3.Avalonia.targets"
+          Condition="'$(TargetFramework)' != '' and '$(PkgMaterial3_Avalonia-jwcloverain)' != ''" />
 </Project>
