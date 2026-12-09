@@ -17,7 +17,6 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
-      packages: read
     defaults:
       run:
         shell: pwsh
@@ -54,9 +53,7 @@ jobs:
           "ARCHIVE_NAME=SDA.Next-$version-win-x64.zip" >> $env:GITHUB_ENV
           "APK_NAME=SDA.Next-$version-android-arm64.apk" >> $env:GITHUB_ENV
 
-      - name: Restore dependencies from NuGet and GitHub Packages
-        env:
-          NuGetPackageSourceCredentials_github: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }};ValidAuthenticationTypes=Basic
+      - name: Restore dependencies from NuGet
         run: |
           dotnet restore "$env:PROJECT_PATH" -r win-x64 --configfile NuGet.config
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -82,8 +79,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish Android ARM64 application
-        env:
-          NuGetPackageSourceCredentials_github: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }};ValidAuthenticationTypes=Basic
         run: |
           dotnet publish "$env:PROJECT_PATH" -c Release -f net10.0-android -r android-arm64 -p:EnableAndroid=true -p:RunAOTCompilation=false -p:PublishTrimmed=false -p:DebugType=none -p:DebugSymbols=false "-p:AndroidSdkDirectory=$env:ANDROID_HOME" "-p:JavaSdkDirectory=$env:JAVA_HOME" -o artifacts/publish-android
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

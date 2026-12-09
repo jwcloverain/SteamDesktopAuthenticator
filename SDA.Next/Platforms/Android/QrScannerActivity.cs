@@ -30,7 +30,11 @@ internal sealed class QrScannerActivity : Activity, TextureView.ISurfaceTextureL
     private TextView status = null!;
     private CameraDevice? camera;
     private CameraCaptureSession? captureSession;
+    private Surface? cameraSurface;
     private IBarcodeScanner? barcodeScanner;
+    private bool resumed;
+    private bool openingCamera;
+    private int cameraGeneration;
     private bool processingFrame;
     private bool completed;
     private long lastFrameTime;
@@ -90,17 +94,21 @@ internal sealed class QrScannerActivity : Activity, TextureView.ISurfaceTextureL
     protected override void OnResume()
     {
         base.OnResume();
+        resumed = true;
         OpenCameraWhenReady();
     }
 
     protected override void OnPause()
     {
+        resumed = false;
         CloseCamera();
         base.OnPause();
     }
 
     protected override void OnDestroy()
     {
+        resumed = false;
+        CloseCamera();
         barcodeScanner?.Close();
         barcodeScanner = null;
         mainHandler.Dispose();
@@ -114,9 +122,11 @@ internal sealed class QrScannerActivity : Activity, TextureView.ISurfaceTextureL
 
     private void OpenCameraWhenReady()
     {
-        if (IsFinishing || camera != null || !preview.IsAvailable ||
+        if (IsFinishing || !resumed || openingCamera || camera != null || !preview.IsAvailable ||
             CheckSelfPermission(Manifest.Permission.Camera) != Permission.Granted) return;
 
+        openingCamera = true;
+        var generation = ++cameraGeneration;
         try
         {
             var cameraManager = (CameraManager)GetSystemService(CameraService)!;
@@ -137,48 +147,71 @@ internal sealed class QrScannerActivity : Activity, TextureView.ISurfaceTextureL
             };
             imageRotation = (sensorOrientation - displayRotation + 360) % 360;
             preview.SurfaceTexture!.SetDefaultBufferSize(PreviewWidth, PreviewHeight);
-            cameraManager.OpenCamera(cameraId, new CameraStateCallback(this), mainHandler);
+            cameraManager.OpenCamera(cameraId, new CameraStateCallback(this, generation), mainHandler);
         }
         catch (Exception)
         {
+            openingCamera = false;
             status.Text = "无法打开摄像头。请检查相机权限后重试。";
         }
     }
 
-    private void OnCameraOpened(CameraDevice device)
+    private void OnCameraOpened(CameraDevice device, int generation)
     {
-        if (IsFinishing)
+        if (generation != cameraGeneration)
+        {
+            device.Close();
+            return;
+        }
+        openingCamera = false;
+        if (IsFinishing || !resumed)
         {
             device.Close();
             return;
         }
         camera = device;
-        var surface = new Surface(preview.SurfaceTexture);
-        var request = device.CreateCaptureRequest(CameraTemplate.Preview);
-        request.AddTarget(surface);
-        var callback = new CaptureSessionCallback(this, request);
-        if (OperatingSystem.IsAndroidVersionAtLeast(28))
+        try
         {
-            var configuration = new SessionConfiguration(
-                (int)SessionType.Regular,
-                [new OutputConfiguration(surface)],
-                MainExecutor!,
-                callback);
-            device.CreateCaptureSession(configuration);
+            var surface = cameraSurface = new Surface(preview.SurfaceTexture);
+            var request = device.CreateCaptureRequest(CameraTemplate.Preview);
+            request.AddTarget(surface);
+            var callback = new CaptureSessionCallback(this, request, generation);
+            if (OperatingSystem.IsAndroidVersionAtLeast(28))
+            {
+                var configuration = new SessionConfiguration(
+                    (int)SessionType.Regular,
+                    [new OutputConfiguration(surface)],
+                    MainExecutor!,
+                    callback);
+                device.CreateCaptureSession(configuration);
+            }
+            else
+                device.CreateCaptureSession([surface], callback, mainHandler);
         }
-        else
-            device.CreateCaptureSession([surface], callback, mainHandler);
+        catch (Exception)
+        {
+            CloseCamera();
+            status.Text = "无法初始化摄像头预览。";
+        }
     }
 
-    private void OnSessionConfigured(CameraCaptureSession session, CaptureRequest.Builder request)
+    private void OnSessionConfigured(CameraCaptureSession session, CaptureRequest.Builder request, int generation)
     {
-        if (IsFinishing || camera == null)
+        if (generation != cameraGeneration || IsFinishing || !resumed || camera == null)
         {
             session.Close();
             return;
         }
         captureSession = session;
-        session.SetRepeatingRequest(request.Build(), null, mainHandler);
+        try
+        {
+            session.SetRepeatingRequest(request.Build(), null, mainHandler);
+        }
+        catch (Exception)
+        {
+            CloseCamera();
+            status.Text = "无法启动摄像头预览。";
+        }
     }
 
     private void ScanFrameIfReady()
@@ -223,30 +256,42 @@ internal sealed class QrScannerActivity : Activity, TextureView.ISurfaceTextureL
 
     private void CloseCamera()
     {
+        cameraGeneration++;
         captureSession?.Close();
         captureSession = null;
         camera?.Close();
         camera = null;
+        cameraSurface?.Release();
+        cameraSurface?.Dispose();
+        cameraSurface = null;
+        openingCamera = false;
     }
 
-    private sealed class CameraStateCallback(QrScannerActivity activity) : CameraDevice.StateCallback
+    private sealed class CameraStateCallback(QrScannerActivity activity, int generation) : CameraDevice.StateCallback
     {
-        public override void OnOpened(CameraDevice camera) => activity.OnCameraOpened(camera);
-        public override void OnDisconnected(CameraDevice camera) => camera.Close();
+        public override void OnOpened(CameraDevice camera) => activity.OnCameraOpened(camera, generation);
+        public override void OnDisconnected(CameraDevice camera)
+        {
+            camera.Close();
+            if (generation == activity.cameraGeneration) activity.CloseCamera();
+        }
         public override void OnError(CameraDevice camera, CameraError error)
         {
             camera.Close();
+            if (generation == activity.cameraGeneration) activity.CloseCamera();
             activity.status.Text = "摄像头启动失败。";
         }
     }
 
-    private sealed class CaptureSessionCallback(QrScannerActivity activity, CaptureRequest.Builder request)
+    private sealed class CaptureSessionCallback(QrScannerActivity activity, CaptureRequest.Builder request, int generation)
         : CameraCaptureSession.StateCallback
     {
-        public override void OnConfigured(CameraCaptureSession session) => activity.OnSessionConfigured(session, request);
+        public override void OnConfigured(CameraCaptureSession session) =>
+            activity.OnSessionConfigured(session, request, generation);
         public override void OnConfigureFailed(CameraCaptureSession session)
         {
             session.Close();
+            if (generation == activity.cameraGeneration) activity.CloseCamera();
             activity.status.Text = "无法初始化摄像头预览。";
         }
     }
