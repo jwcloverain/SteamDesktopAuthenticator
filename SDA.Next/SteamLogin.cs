@@ -24,7 +24,9 @@ public partial class AuthenticatorView
         var password = values[1];
         values[1] = "";
         using var cancellation = new CancellationTokenSource();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        // Android networks frequently block or delay Steam's raw TCP CM endpoints.
+        // Leave enough time for the WebSocket attempt and the TCP fallback to run.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(OperatingSystem.IsAndroid() ? 50 : 25));
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token, timeout.Token);
         var token = attempt.Token;
         var connected = false;
@@ -78,7 +80,12 @@ public partial class AuthenticatorView
         var stage = "connect";
         try
         {
-            foreach (var protocol in new[] { ProtocolTypes.Tcp, ProtocolTypes.WebSocket })
+#if ANDROID
+            var protocols = new[] { ProtocolTypes.WebSocket, ProtocolTypes.Tcp };
+#else
+            var protocols = new[] { ProtocolTypes.Tcp, ProtocolTypes.WebSocket };
+#endif
+            foreach (var protocol in protocols)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var attemptClient = new SteamClient(SteamConfiguration.Create(builder =>
