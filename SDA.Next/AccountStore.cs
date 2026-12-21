@@ -11,7 +11,8 @@ internal sealed class AccountStore(string directory)
     internal sealed record Settings(
         [property: JsonProperty("close_to_tray")] bool CloseToTray = true,
         [property: JsonProperty("theme_color")] string? ThemeColor = null,
-        [property: JsonProperty("theme_mode")] string ThemeMode = "system");
+        [property: JsonProperty("theme_mode")] string ThemeMode = "system",
+        [property: JsonProperty("logging_enabled")] bool LoggingEnabled = false);
 
     internal sealed record Entry(
         [property: JsonProperty("filename")] string Filename,
@@ -27,8 +28,9 @@ internal sealed class AccountStore(string directory)
         [JsonProperty("close_to_tray")] public bool CloseToTray { get; init; } = true;
         [JsonProperty("theme_color")] public string? ThemeColor { get; init; }
         [JsonProperty("theme_mode")] public string ThemeMode { get; init; } = "system";
+        [JsonProperty("logging_enabled")] public bool LoggingEnabled { get; init; }
 
-        [JsonIgnore] public Settings Options => new(CloseToTray, ThemeColor, ThemeMode);
+        [JsonIgnore] public Settings Options => new(CloseToTray, ThemeColor, ThemeMode, LoggingEnabled);
     }
 
     internal sealed record StoredAccount(Entry Entry, SteamGuardAccount Account);
@@ -342,8 +344,9 @@ internal sealed class AccountStore(string directory)
         WriteManifest(CreateManifest(manifest.Entries, options, manifest.Encrypted, false));
     }
 
-    public void SaveWindowPreferences(bool closeToTray, string themeMode) =>
-        WriteManifest(CreateManifest(manifest.Entries, Options with { CloseToTray = closeToTray, ThemeMode = themeMode },
+    public void SaveWindowPreferences(bool closeToTray, string themeMode, bool loggingEnabled) =>
+        WriteManifest(CreateManifest(manifest.Entries, Options with
+            { CloseToTray = closeToTray, ThemeMode = themeMode, LoggingEnabled = loggingEnabled },
             manifest.Encrypted, manifest.FirstRun));
 
     public void SaveThemeColor(string color) =>
@@ -406,7 +409,7 @@ internal sealed class AccountStore(string directory)
         {
             Entries = entries.ToArray(), Encrypted = encrypted, FirstRun = firstRun,
             CloseToTray = options.CloseToTray,
-            ThemeColor = options.ThemeColor, ThemeMode = options.ThemeMode
+            ThemeColor = options.ThemeColor, ThemeMode = options.ThemeMode, LoggingEnabled = options.LoggingEnabled
         };
 
     private void WriteManifest(Manifest next)

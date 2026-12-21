@@ -63,6 +63,16 @@
       </StackPanel>
     </Border>
 
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="cardTitle" Text="日志系统"/>
+        <ToggleSwitch x:Name="LogRecording" Content="记录诊断日志" IsEnabled="False"/>
+        <TextBlock Classes="muted" Text="开启后记录操作与错误，复现问题后可导出日志。" TextWrapping="Wrap"/>
+        <TextBlock x:Name="LogDirectory" Classes="muted" TextWrapping="Wrap"/>
+        <Button x:Name="ExportLogs" Content="导出日志" HorizontalAlignment="Left"/>
+      </StackPanel>
+    </Border>
+
     <Border x:Name="WindowSettings" Classes="card" IsVisible="False" IsEnabled="False">
       <StackPanel Spacing="12">
         <StackPanel Classes="settingLabel">

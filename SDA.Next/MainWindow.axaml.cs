@@ -176,6 +176,7 @@ public partial class AuthenticatorView : UserControl
                 }
             }
             libraryReady = true;
+            if (!store.Options.LoggingEnabled) AppLog.SetEnabled(false);
             if (Application.Current is App app)
                 app.ApplyAppearance(store.Options.ThemeMode, store.Options.ThemeColor);
 
@@ -202,8 +203,9 @@ public partial class AuthenticatorView : UserControl
             offset = await TimeAligner.GetSteamTimeAsync() - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             RefreshCode();
         }
-        catch
+        catch (Exception ex)
         {
+            AppLog.Error("Time sync", ex);
             // The code can still be generated using the device clock.
         }
     }
@@ -532,35 +534,45 @@ public partial class AuthenticatorView : UserControl
             e.Handled = true;
     }
 
-    private async Task Run(Func<Task> operation)
+    private async Task Run(Func<Task> operation,
+        [System.Runtime.CompilerServices.CallerMemberName] string operationName = "")
     {
         if (busy || closeOverlay != null) return;
         busy = true;
         UpdateBackgroundInput();
         try
         {
+            if (AppLog.Enabled)
+                foreach (var item in store.Accounts) AppLog.ProtectAccount(item.Account);
+            AppLog.Info("Operation", operationName + " started.");
             await operation();
+            AppLog.Info("Operation", operationName + " completed.");
             if (store.TakeCleanupWarning() is { } warning) SetStatus(warning);
         }
-        catch (OperationCanceledException) { }
-        catch (SteamGuardAccount.WGTokenInvalidException)
+        catch (OperationCanceledException) { AppLog.Info("Operation", "Operation cancelled."); }
+        catch (SteamGuardAccount.WGTokenInvalidException ex)
         {
+            AppLog.Error("Session", ex);
             SetStatus("Steam 会话已失效。请在账号操作中重新登录。");
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException)
         {
+            AppLog.Error("Operation", ex);
             SetStatus("无法读取账号数据。请检查 maFile、manifest.json 或加密口令。");
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
         {
+            AppLog.Error("Operation", ex);
             SetStatus(ex.Message);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            AppLog.Error("Operation", ex);
             SetStatus("无法读写账号文件。请检查账号目录和访问权限。");
         }
-        catch
+        catch (Exception ex)
         {
+            AppLog.Error("Operation", ex);
             SetStatus("操作失败。请检查网络和 Steam 会话后重试。");
         }
         finally

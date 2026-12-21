@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationTitle>Steam Desktop Authenticator</ApplicationTitle>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <ApplicationIcon Condition="'$(TargetFramework)' == 'net10.0'">Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android'">

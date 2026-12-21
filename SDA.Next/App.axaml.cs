@@ -22,11 +22,18 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        var settings = AccountStore.ReadStartupSettings();
+        AppLog.Initialize(settings?.LoggingEnabled == true);
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception) AppLog.Error("Unhandled", exception);
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) => AppLog.Error("Task", args.Exception);
+        Dispatcher.UIThread.UnhandledException += (_, args) => AppLog.Error("UI", args.Exception);
         AvaloniaXamlLoader.Load(this);
         ActualThemeVariantChanged += (_, _) => ApplyThemeResources();
         if (PlatformSettings is { } platform)
             platform.ColorValuesChanged += OnSystemColorsChanged;
-        var settings = AccountStore.ReadStartupSettings();
         ApplyAppearance(settings?.ThemeMode ?? "system", settings?.ThemeColor);
     }
 

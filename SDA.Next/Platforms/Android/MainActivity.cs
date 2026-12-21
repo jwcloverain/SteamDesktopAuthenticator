@@ -15,9 +15,32 @@ namespace SdaNext;
 public class MainActivity : AvaloniaMainActivity
 {
     private const int QrScanRequestCode = 4372;
+    private const int LogStoragePermissionRequestCode = 4373;
     private TaskCompletionSource<string?>? qrScanCompletion;
+    private TaskCompletionSource<bool>? logStoragePermissionCompletion;
 
     internal static MainActivity? Current { get; private set; }
+
+    internal Task<bool> EnsureLogStoragePermissionAsync()
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(29) ||
+            CheckSelfPermission(global::Android.Manifest.Permission.WriteExternalStorage) == Permission.Granted)
+            return Task.FromResult(true);
+        if (logStoragePermissionCompletion != null) return logStoragePermissionCompletion.Task;
+        logStoragePermissionCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RequestPermissions([global::Android.Manifest.Permission.WriteExternalStorage], LogStoragePermissionRequestCode);
+        return logStoragePermissionCompletion.Task;
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions,
+        Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != LogStoragePermissionRequestCode) return;
+        var completion = logStoragePermissionCompletion;
+        logStoragePermissionCompletion = null;
+        completion?.TrySetResult(grantResults.Length > 0 && grantResults[0] == Permission.Granted);
+    }
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -52,6 +75,8 @@ public class MainActivity : AvaloniaMainActivity
         if (ReferenceEquals(Current, this)) Current = null;
         qrScanCompletion?.TrySetResult(null);
         qrScanCompletion = null;
+        logStoragePermissionCompletion?.TrySetResult(false);
+        logStoragePermissionCompletion = null;
         base.OnDestroy();
     }
 }

@@ -11,6 +11,7 @@ internal sealed partial class SettingsView : UserControl
         InitializeComponent();
         AppearanceMode.SelectionChanged += (_, _) => NotifySettingsChanged();
         CloseBehavior.SelectionChanged += (_, _) => NotifySettingsChanged();
+        LogRecording.IsCheckedChanged += (_, _) => NotifySettingsChanged();
     }
 
     internal event EventHandler? SettingsChanged;
@@ -24,6 +25,10 @@ internal sealed partial class SettingsView : UserControl
             CloseBehavior.SelectedIndex = settings.CloseToTray ? 0 : 1;
             WindowSettings.IsEnabled = canEditAppearance;
             AppearanceMode.IsEnabled = canEditAppearance;
+            LogRecording.IsChecked = settings.LoggingEnabled && AppLog.Enabled;
+            LogRecording.IsEnabled = canEditAppearance;
+            LogDirectory.Text = "保存目录 " + LogStorage.DirectoryDisplayName +
+                (AppLog.LastError is { } error ? "\n日志写入失败，请重新开启日志。" + error : "");
         }
         finally
         {

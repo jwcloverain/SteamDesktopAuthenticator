@@ -81,6 +81,7 @@ public partial class AuthenticatorView
             }
             account = await AccountStore.ReadAccount(file,
                 () => Input("解密账号文件", "请输入旧版配置中的加密口令。", "旧版口令", secret: true));
+            AppLog.ProtectAccount(account);
         }
         catch (Exception ex) when (OperatingSystem.IsAndroid() && ex is not OperationCanceledException)
         {
@@ -130,10 +131,7 @@ public partial class AuthenticatorView
 
     private static void LogImportFailure(string stage, Exception exception)
     {
-#if ANDROID
-        // Exception messages can contain filenames or account data.
-        global::Android.Util.Log.Warn("SDA.Next.Import", $"{stage}: {exception.GetType().FullName}\n{exception.StackTrace}");
-#endif
+        AppLog.Error("Import " + stage, exception);
     }
 
     private async void ImportFolderClick(object? sender, RoutedEventArgs e) => await Run(ImportFolder);
@@ -303,6 +301,7 @@ public partial class AuthenticatorView
         settings.ImportFolder.Click += ImportFolderClick;
         settings.CheckUpdates.Click += CheckUpdatesClick;
         settings.ProjectPage.Click += ProjectClick;
+        settings.ExportLogs.Click += ExportLogsClick;
         settings.SettingsChanged += SaveSettingsChanged;
         return settings;
     }
@@ -326,22 +325,46 @@ public partial class AuthenticatorView
         var settings = previous with
         {
             CloseToTray = closeToTray,
-            ThemeMode = mode
+            ThemeMode = mode,
+            LoggingEnabled = panel.LogRecording.IsChecked == true
         };
-        if (settings == previous) return;
+        if (settings == previous && settings.LoggingEnabled == AppLog.Enabled) return;
         try
         {
-            if (preferencesOnly) store.SaveWindowPreferences(closeToTray, mode);
+            if (settings.LoggingEnabled && !AppLog.Enabled)
+            {
+#if ANDROID
+                var activity = MainActivity.Current ?? throw new InvalidOperationException("Android 活动尚未就绪。");
+                if (!await activity.EnsureLogStoragePermissionAsync())
+                    throw new InvalidOperationException("保存日志需要 Download 目录的写入权限。");
+#endif
+            }
+            AppLog.SetEnabled(settings.LoggingEnabled);
+            if (preferencesOnly) store.SaveWindowPreferences(closeToTray, mode, settings.LoggingEnabled);
             else store.SaveSettings(settings);
         }
         catch
         {
+            try { AppLog.SetEnabled(previous.LoggingEnabled); }
+            catch { }
             LoadSettings();
             throw;
         }
         if (mode != previous.ThemeMode)
             (Application.Current as App)?.ApplyAppearance(mode, settings.ThemeColor);
+        LoadSettings();
         SetStatus("设置已保存。");
+    });
+
+    private async void ExportLogsClick(object? sender, RoutedEventArgs e) => await Run(async () =>
+    {
+#if ANDROID
+        var activity = MainActivity.Current ?? throw new InvalidOperationException("Android 活动尚未就绪。");
+        if (!await activity.EnsureLogStoragePermissionAsync())
+            throw new InvalidOperationException("导出日志需要 Download 目录的写入权限。");
+#endif
+        var path = await Task.Run(AppLog.Export);
+        await Notice("日志已导出", path);
     });
 
     private async void ShowDirectoryClick(object? sender, RoutedEventArgs e) => await Run(async () =>

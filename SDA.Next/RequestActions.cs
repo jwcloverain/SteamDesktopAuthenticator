@@ -265,10 +265,14 @@ public partial class AuthenticatorView
             if (!force && SessionHasAccess(session)) return account;
             if (SessionCanRefresh(session))
             {
+                AppLog.ProtectAccount(account);
+                AppLog.Info("Session", "Refreshing access token.");
                 var renewed = CopyAccount(account);
                 await renewed.Session.RefreshAccessToken();
+                AppLog.ProtectAccount(renewed);
                 store.SaveAccount(renewed);
                 UpdateAccounts();
+                AppLog.Info("Session", "Access token refreshed and saved.");
                 return renewed;
             }
         }
